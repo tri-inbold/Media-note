@@ -269,9 +269,9 @@
         .ruler-canvas { display: block; width: 100%; height: 100%; }
         .srt-caption-track{height:32px;box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:2px 6px;background:var(--artboard-header-color);border-top:1px solid var(--border-color);border-bottom:1px solid var(--border-color);color:var(--text-color);font:12px Arial,sans-serif;position:relative}.srt-caption-text{flex:1;overflow:visible;white-space:pre-line;word-break:break-word;line-height:1.3;text-align:center}.srt-caption-track button{background:var(--panel-bg);color:var(--text-color);border:1px solid var(--border-color);border-radius:4px;cursor:pointer;height:24px;min-width:24px}.srt-options{position:absolute;z-index:100;left:4px;top:30px;padding:8px;background:var(--panel-bg);color:var(--text-color);border:1px solid var(--border-color);border-radius:5px;display:flex;gap:8px}.srt-options.hidden{display:none}.srt-options label{display:flex;align-items:center;gap:4px}.srt-font-size{width:54px;background:var(--input-bg);color:var(--text-color);border:1px solid var(--border-color);border-radius:3px;padding:2px}.srt-table-wrap{width:100%;height:100%;overflow:auto;background:#fff;color:#222}.srt-table{width:100%;border-collapse:collapse;font:13px Arial,sans-serif}.srt-table th,.srt-table td{border:1px solid #ddd;padding:6px;text-align:left;white-space:pre-wrap}.srt-table th{position:sticky;top:0;background:#f3f4f6}.srt-table td:last-child{min-width:260px}
 		.srt-font-family{max-width:130px;background:var(--input-bg);color:var(--text-color);border:1px solid var(--border-color);border-radius:3px;padding:2px}
-		.srt-options{flex-wrap:wrap;width:max-content;max-width:280px}
+		.srt-options{flex-wrap:wrap;width:max-content;max-width:280px;top:100%}
 		.srt-caption-track{padding-top:4px;padding-bottom:4px}
-		.srt-options{top:100%}
+		.srt-caption-track{flex-shrink:0;height:auto;min-height:32px}
 
                 /* ===== CHECK-LIST ===== */
         .artboard[data-type="checklist"] canvas, .artboard[data-type="checklist"] [class*="artboard-ruler"], .artboard[data-type="checklist"] .artboard-info-wrapper { display: none !important; }
@@ -795,6 +795,14 @@
 			        label.style.fontFamily = '"' + (track.fontFamily || 'Roboto') + '", Arial, sans-serif';
 			        if (!track.color) { const ci = el.querySelector('.srt-color'); if (ci) ci.value = cssColorToHex(getComputedStyle(label).color); }
 			    });
+				const tracksEls = artboardEl.querySelectorAll('.srt-caption-track');
+				    if (tracksEls.length) {
+				        let h = 0; tracksEls.forEach(t => h += t.offsetHeight);
+				        if (h > 0) {
+				            const target = (artboard.height + 30 + 32 + h) + 'px';
+				            if (artboardEl.style.height !== target) artboardEl.style.height = target;
+				        }
+				    }
 			}
 			
 			function initSrtCaptionControls(artboardEl, artboard, video) {
