@@ -783,6 +783,35 @@
 			function srtFontOptionsHTML(selected) { return srtFonts().map(f => `<option value="${f}" ${f === selected ? 'selected' : ''}>${f}</option>`).join(''); }
 			function markSrtChanged() { state.hasUnsavedChanges = true; updateSaveButtonState(); triggerAutoSave(); }
 			
+			const srtHeightCache = new Map();
+
+			// Chiều cao cố định của 1 track = chiều cao của cue "cao" nhất (xuống dòng / wrap)
+			function srtTrackFixedHeight(el, track, label) {
+			    const w = label.clientWidth; if (!w) return null;
+			    const key = [w, track.fontSize || 24, track.fontFamily || 'Roboto', track.cues.length].join('|');
+			    const cached = srtHeightCache.get(track.id);
+			    if (cached && cached.key === key) return cached.h;
+			
+			    const cs = getComputedStyle(el);
+			    const overhead = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+			
+			    // Chỉ đo vài cue có khả năng cao nhất: nhiều dòng nhất + dài nhất
+			    const items = track.cues.map(c => { const t = c.text || ''; return { t, n: t.split('\n').length }; });
+			    const byLines = [...items].sort((a, b) => b.n - a.n || b.t.length - a.t.length).slice(0, 5);
+			    const byLen = [...items].sort((a, b) => b.t.length - a.t.length).slice(0, 5);
+			
+			    const m = label.cloneNode(false);
+			    Object.assign(m.style, { position: 'absolute', visibility: 'hidden', left: '-9999px', top: '0', flex: 'none', width: w + 'px', height: 'auto' });
+			    el.appendChild(m);
+			    let max = 0;
+			    byLines.concat(byLen).forEach(x => { m.textContent = x.t; max = Math.max(max, m.offsetHeight); });
+			    m.remove();
+			
+			    const h = Math.max(32, Math.ceil(max + overhead));
+			    srtHeightCache.set(track.id, { key, h });
+			    return h;
+			}
+			
 			function updateSrtCaptions(artboardEl, artboard, time) {
 			    (artboard.srtTracks || []).forEach(track => {
 			        const el = artboardEl.querySelector('[data-track-id="' + track.id + '"]'); if (!el) return;
@@ -794,15 +823,21 @@
 			        label.style.fontSize = (track.fontSize || 24) + 'px';
 			        label.style.fontFamily = '"' + (track.fontFamily || 'Roboto') + '", Arial, sans-serif';
 			        if (!track.color) { const ci = el.querySelector('.srt-color'); if (ci) ci.value = cssColorToHex(getComputedStyle(label).color); }
+			
+			        // Cố định chiều cao theo cue cao nhất
+			        const fh = srtTrackFixedHeight(el, track, label);
+			        if (fh) el.style.height = fh + 'px';
 			    });
-				const tracksEls = artboardEl.querySelectorAll('.srt-caption-track');
-				    if (tracksEls.length) {
-				        let h = 0; tracksEls.forEach(t => h += t.offsetHeight);
-				        if (h > 0) {
-				            const target = (artboard.height + 30 + 32 + h) + 'px';
-				            if (artboardEl.style.height !== target) artboardEl.style.height = target;
-				        }
-				    }
+			
+			    // Cập nhật chiều cao artboard theo tổng chiều cao các track
+			    const tracksEls = artboardEl.querySelectorAll('.srt-caption-track');
+			    if (tracksEls.length) {
+			        let h = 0; tracksEls.forEach(t => h += t.offsetHeight);
+			        if (h > 0) {
+			            const target = (artboard.height + 30 + 32 + h) + 'px';
+			            if (artboardEl.style.height !== target) artboardEl.style.height = target;
+			        }
+			    }
 			}
 			
 			function initSrtCaptionControls(artboardEl, artboard, video) {
