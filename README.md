@@ -1,4 +1,4 @@
-# Media QC v22.3
+# Media QC v30.0
 
 Ứng dụng nền web được thiết kế để kiểm tra chất lượng (QC) các tệp video, hình ảnh và GIF. cho phép người dùng tải video/hình ảnh, và để lại lời note cho người nhận.
 
