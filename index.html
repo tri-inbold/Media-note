@@ -186,8 +186,8 @@
         .icon-btn { background: transparent; border: none; color: var(--icon-btn-color); cursor: pointer; transition: color .15s; display: flex; justify-content: center; align-items: center; width: 16px; height: 16px; padding: 0; opacity: 1; }
         .icon-btn:hover { color: var(--icon-btn-hover-color); }
         .icon-btn svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-        #annotation-list li textarea { width: 100%; background: var(--slate-50); border: none; border-radius: 4px; color: var(--text-color); font-family: inherit; font-size: 14px; resize: none; overflow-y: hidden; box-sizing: border-box; outline: none; }
-        body.theme-dark #annotation-list li textarea { background: var(--slate-900); }
+        #annotation-list li textarea { display: block; width: 100%; margin: 0; padding: 0; border: none; border-radius: 2px; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: inherit; letter-spacing: inherit; word-break: break-word; color: var(--text-color); background: var(--slate-50); box-shadow: 0 0 0 4px var(--slate-50); resize: none; overflow: hidden; outline: none; }
+        body.theme-dark #annotation-list li textarea { background: var(--slate-900); box-shadow: 0 0 0 4px var(--slate-900); }
 		body.theme-dark #annotation-list li { background-color: var(--slate-800); }
 		body.theme-dark #annotation-list .group-header { background: var(--slate-800); padding: 8px 12px; border-radius: var(--radius-card); }
 
@@ -353,8 +353,21 @@
         .srt-settings { left: 0; } .srt-remove { right: 0; font-size: 18px; line-height: 1; }
         .srt-settings svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; }
         .artboard:hover .srt-settings, .artboard:hover .srt-remove, .srt-options:not(.hidden) ~ .srt-remove { opacity: 1; }
-        .srt-settings:hover, .srt-remove:hover { color: var(--text-color); background: var(--hover-bg); }
-        .srt-options { background: var(--surface); box-shadow: var(--shadow-pop); border-radius: 8px; padding: 8px 12px; z-index: 20; }
+        .srt-caption-track button.srt-settings,
+        .srt-caption-track button.srt-remove { display: flex; align-items: center; justify-content: center; width: 24px; min-width: 24px; height: 24px; padding: 0; background: none; border: none; border-radius: 4px; }
+        .srt-caption-track button.srt-settings:hover,
+        .srt-caption-track button.srt-remove:hover { color: var(--text-color); background: var(--hover-bg); }
+        .srt-settings svg { display: block; }
+        .srt-options { position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 20; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; width: max-content; max-width: none; white-space: nowrap; padding: 3px 6px; background: var(--surface); box-shadow: var(--shadow-pop); border-radius: 8px; }
+        .srt-options select, .srt-options input { height: 24px; box-sizing: border-box; }
+        .srt-caption-track .srt-options button { display: flex; align-items: center; justify-content: center; width: 24px; min-width: 24px; height: 24px; padding: 0; background: none; border: none; border-radius: 4px; }
+        .srt-caption-track .srt-options button:hover { background: var(--hover-bg); }
+        .srt-align { display: flex; gap: 1px; }
+        .srt-align svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+        .srt-caption-track .srt-options .srt-align button.active { background: var(--hover-bg); box-shadow: inset 0 0 0 1px currentColor; }
+        .srt-close { font-size: 16px; line-height: 1; }
+        .srt-options .srt-color { width: 26px; padding: 1px; cursor: pointer; }
+		
         .srt-options select, .srt-options input[type=number] { background: var(--input-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px; }
         #embed-progress { background: var(--surface); border: none; box-shadow: var(--shadow-pop); border-radius: 8px; }
         .artboard-resizer { color: var(--slate-300); } .artboard-resizer:hover { color: var(--text-color); }
@@ -898,6 +911,11 @@
 			        if (h > 0) {
 			            const target = `calc(${artboard.height}px + 32px + ${h}px + 24px / var(--ws-scale, 1))`;
 			            if (artboardEl.style.height !== target) artboardEl.style.height = target;
+			            // Caption height changed (new .srt, font, size): fit the screen again
+			            if (artboardEl.dataset.captionH !== String(h)) {
+			                artboardEl.dataset.captionH = h;
+			                requestAnimationFrame(applyVideoGridLayout);
+			            }
 			        }
 			    }
 			}
@@ -910,9 +928,12 @@
 			        el.querySelector('.srt-settings').addEventListener('click', e => { e.stopPropagation(); el.querySelector('.srt-options').classList.toggle('hidden'); });
 			        el.querySelector('.srt-remove').addEventListener('click', e => { e.stopPropagation(); artboard.srtTracks = artboard.srtTracks.filter(t => t.id !== track.id); renderWorkspace(); markSrtChanged(); });
 			
-			        const alignSel = el.querySelector('.srt-align');
-			        alignSel.value = track.align || 'center';
-			        alignSel.addEventListener('change', e => { track.align = e.target.value; refresh(); markSrtChanged(); });
+			        el.querySelector('.srt-close').addEventListener('click', e => { e.stopPropagation(); el.querySelector('.srt-options').classList.add('hidden'); });
+
+			        const alignBtns = el.querySelectorAll('.srt-align button');
+			        const markAlign = () => alignBtns.forEach(b => b.classList.toggle('active', b.dataset.align === (track.align || 'center')));
+			        markAlign();
+			        alignBtns.forEach(b => b.addEventListener('click', e => { e.stopPropagation(); track.align = b.dataset.align; markAlign(); refresh(); markSrtChanged(); }));
 			
 			        const colorInput = el.querySelector('.srt-color');
 			        if (track.color) colorInput.value = track.color;
@@ -1384,7 +1405,7 @@
                     artboardEl.innerHTML = `
                         <div class="artboard-header"><button class="artboard-close-btn" title="Close Artboard (Ctrl+W)">&times;</button><div class="artboard-title-container" title="${artboard.name} ${artboard.originalWidth}x${artboard.originalHeight}"><span class="artboard-title">${artboard.name}</span><span class="artboard-info-wrapper">${dimensionsDisplay}</span></div>${headerToolsHTML}</div>
                         <div class="artboard-content">${contentHTML}<canvas class="guide-canvas"></canvas><canvas class="display-canvas"></canvas><canvas class="interaction-canvas"></canvas></div>
-                        ${captionTracksHTML = (artboard.srtTracks || []).map((track, idx) => `<div class="srt-caption-track" data-track-id="${track.id}"><button class="srt-settings" title="Caption settings"><svg viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg></button><span class="srt-caption-text"></span><button class="srt-remove" title="Remove caption track">×</button><div class="srt-options hidden"><label>Align <select class="srt-align"><option value="left">Left</option><option value="center" selected>Center</option><option value="right">Right</option></select></label><label>Color <input class="srt-color" type="color" title="Double-click để trả về màu theo theme" value="${track.color || '#ffffff'}"></label><label>Size <input class="srt-font-size" type="number" min="8" max="72" step="1" value="${track.fontSize || 24}"> px</label><label>Font <select class="srt-font-family">${srtFontOptionsHTML(track.fontFamily || 'Roboto')}</select></label></div></div>`).join('')}
+                        ${captionTracksHTML = (artboard.srtTracks || []).map((track, idx) => `<div class="srt-caption-track" data-track-id="${track.id}"><button class="srt-settings" title="Caption settings"><svg viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg></button><span class="srt-caption-text"></span><button class="srt-remove" title="Remove caption track">×</button><div class="srt-options hidden"><button type="button" class="srt-close" title="Close">×</button><select class="srt-font-family" title="Font">${srtFontOptionsHTML(track.fontFamily || 'Roboto')}</select><input class="srt-font-size" type="number" title="Font size" min="8" max="72" step="1" value="${track.fontSize || 24}"><div class="srt-align"><button type="button" data-align="left" title="Align left"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h16"/></svg></button><button type="button" data-align="center" title="Align center"><svg viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M4 18h16"/></svg></button><button type="button" data-align="right" title="Align right"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 12h12M5 18h16"/></svg></button></div><input class="srt-color" type="color" title="Double-click để trả về màu theo theme" value="${track.color || '#ffffff'}"></div></div>`).join('')}
                         ${videoControlsHTML}
                         <div class="artboard-resizer" title="Resize (Double-click to reset)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10.0002 12.0001L12.0002 10.0001" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M6.00009 16.0001L16.0001 6.00009" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M14.0002 12.0001L12.0002 14.0001" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>`;
                     const keptVideo = vkCanReuse(keepVideos[artboard.id], artboard) ? keepVideos[artboard.id] : null;
@@ -3042,7 +3063,12 @@
                 if (!cw || !ch) return;
                 const HEADER = 24, GAP = 4; // fixed on-screen header height and gap between videos
                 const barHeight = state.artboards.filter(a => a.type === 'video').length === 1 ? 0 : 32; // hidden for 1 video
-				const controlsOf = b => b.type === 'video' ? barHeight + ((b.srtTracks || []).length * 36) : 0;
+				const controlsOf = b => {
+				    if (b.type !== 'video') return 0;
+				    let h = barHeight; // + real height of every caption track
+				    app.workspace.querySelectorAll(`.artboard[data-id="${b.id}"] .srt-caption-track`).forEach(t => h += t.offsetHeight);
+				    return h;
+				};
                 const groups = []; let idx = 0;
                 rows.forEach(count => { const g = []; for (let i = 0; i < count; i++) { const b = state.artboards[idx++]; if (b) g.push(b); } groups.push(g); });
                 const rowWidths = groups.map(g => g.reduce((s, b) => s + b.width, 0));
