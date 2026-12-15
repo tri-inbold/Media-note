@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Media QC v30.0</title>
+    <title>Media QC v30.1</title>
 	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' height='24px' viewBox='0 -960 960 960' width='24px' fill='%231f1f1f'><path d='m240-240-92 92q-19 19-43.5 8.5T80-177v-623q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240Zm200-280v80q0 17 11.5 28.5T480-400q17 0 28.5-11.5T520-440v-80h80q17 0 28.5-11.5T640-560q0-17-11.5-28.5T600-600h-80v-80q0-17-11.5-28.5T480-720q-17 0-28.5 11.5T440-680v80h-80q-17 0-28.5 11.5T320-560q0 17 11.5 28.5T360-520h80Z'/></svg>">
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -14,7 +14,7 @@
 
     <style>
         /* ===== Tri.UI tokens (light = default, dark = inverted slate scale) ===== */
-    	:root { --slate-50:#F8FAFC; --slate-100:#F1F5F9; --slate-200:#D6DADD; --slate-300:#BBBEC1; --slate-400:#A0A3A5; --slate-500:#86888A; --slate-600:#6B6C6E; --slate-700:#505152; --slate-800:#353536; --slate-900:#1A1A1A;
+        :root { --slate-50:#F8FAFC; --slate-100:#F1F5F9; --slate-200:#D6DADD; --slate-300:#BBBEC1; --slate-400:#A0A3A5; --slate-500:#86888A; --slate-600:#6B6C6E; --slate-700:#505152; --slate-800:#353536; --slate-900:#1A1A1A;
             --tri-blue:#2563EB; --tri-green:#16A34A; --tri-red:#DC2626; --tri-orange:#F97316; --tri-amber:#D97706; --tri-yellow:#EAB308; --tri-pink:#DB2777; --tri-violet:#8B5CF6;
             --surface:#FFFFFF; --hover-bg:var(--slate-200); --radius-panel:24px; --radius-card:8px; --shadow-pop:0 4px 16px rgba(15,23,42,.12);
             --bg-color:var(--slate-100); --workspace-bg:var(--slate-100); --panel-bg:var(--surface); --border-color:var(--slate-200);
@@ -131,7 +131,7 @@
         #toolbar-container { position: static; transform: none; margin: auto 0; z-index: 30; }
         #movable-controls { display: flex; flex-direction: column; align-items: center; gap: 0; }
         #tools-panel { display: flex; flex-direction: column; align-items: center; padding: 0; gap: 0; background: none; box-shadow: none; border: none; }
-        .divider { display: none; }
+        .divider { height: 10px; }
         /* colour + zoom: not in the design file -> kept as small items under the tools */
         #color-picker { position: relative; padding: 8px 0 4px; }
         #active-color-btn { width: 20px; height: 20px; border-radius: 50%; cursor: pointer; border: none; padding: 0; }
@@ -177,7 +177,7 @@
         #annotation-list li .content { margin: 0; font-size: 14px; color: var(--text-color); white-space: pre-wrap; min-height: 1em; word-break: break-word;	}
 		#annotation-list li .content * {color: inherit;}
         #annotation-list li.reply-item { margin-left: 20px; }
-        #annotation-list .group-header { font-weight: 700; font-size: 14px; color: var(--text-color); background: none; padding: 0; margin: 22px 0 10px; border-radius: 0; cursor: pointer; display: flex; justify-content: space-between; align-items: center; overflow: hidden; border: none; }
+        #annotation-list .group-header { font-weight: 700; font-size: 12px; color: var(--text-color); background: none; padding: 0; margin: 22px 0 10px; border-radius: 0; cursor: pointer; display: flex; justify-content: space-between; align-items: center; overflow: hidden; border: none; }
         #annotation-list .group-header:first-child { margin-top: 0; }
         #annotation-list .group-header > span:first-child { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; padding-right: 8px; min-width: 0; }
         .collapse-toggle { transition: transform .2s; display: inline-block; font-size: 11px; transform: rotate(180deg); }   /* expanded = up */
@@ -189,7 +189,7 @@
         #annotation-list li textarea { display: block; width: 100%; margin: 0; padding: 0; border: none; border-radius: 2px; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: inherit; letter-spacing: inherit; word-break: break-word; color: var(--text-color); background: var(--slate-50); box-shadow: 0 0 0 4px var(--slate-50); resize: none; overflow: hidden; outline: none; }
         body.theme-dark #annotation-list li textarea { background: var(--slate-900); box-shadow: 0 0 0 4px var(--slate-900); }
 		body.theme-dark #annotation-list li { background-color: var(--slate-800); }
-		body.theme-dark #annotation-list .group-header { background: var(--slate-800); padding: 8px 12px; border-radius: var(--radius-card); }
+		body.theme-dark #annotation-list .group-header { background: var(--slate-900);}
 
         /* complete = circle-check outline */
         .complete-checkbox { appearance: none; -webkit-appearance: none; width: 13px; height: 13px; margin: 0; border: 1.5px solid var(--icon-btn-color); border-radius: 50%; cursor: pointer; transition: all .15s; position: relative; transform: none; }
@@ -384,6 +384,28 @@
 		body:has(#help-modal:not(.hidden)) #toolbar-container.hidden { display: block !important; }
 		.hm-legend .k-red { color: var(--tri-orange); }
 		.hm-tl-track .r { background: var(--tri-orange); }
+		
+		/* ===== TOP / BOTTOM TOOLBAR (hover the theme button 2s -> swap icon -> click: left > top > bottom) ===== */
+        body.rail-top #app-container, body.rail-bottom #app-container { padding-left: 20px; }
+        body.rail-top #rail, body.rail-bottom #rail, body.rail-top:has(#timeline-panel:not(.hidden)) #rail, body.rail-bottom:has(#timeline-panel:not(.hidden)) #rail { position: relative; left: auto; top: auto; bottom: auto; width: auto; height: 54px; flex: 0 0 54px; flex-direction: row; justify-content: space-between; padding: 0; }
+        body.rail-top #toolbar-container, body.rail-bottom #toolbar-container { margin: 0 auto; }
+        body.rail-top #movable-controls, body.rail-top #tools-panel, body.rail-bottom #movable-controls, body.rail-bottom #tools-panel { flex-direction: row; }
+        body.rail-top #color-picker, body.rail-bottom #color-picker { padding: 0 8px; }
+        body.rail-top #zoom-controls, body.rail-bottom #zoom-controls { display: flex; align-items: center; margin-left: 4px; }
+        /* top: no gap above the workspace */
+        body.rail-top #main-content { padding-top: 0; }
+        body.rail-top #workspace-container { padding-top: 0; }
+        body.rail-top #color-palette-popup { bottom: auto; top: 150%; left: 0; }
+        body.rail-top #zoom-dropdown { bottom: auto; top: 110%; left: 0; }
+        body.rail-top #drop-zone { top: 54px; }
+        body.rail-top #help-modal { padding-top: 70px; }
+        /* bottom: under workspace + timeline, popups open upwards */
+        body.rail-bottom #main-content { padding-bottom: 8px; }
+        body.rail-bottom #workspace-container { margin-bottom: 8px; }
+        body.rail-bottom #color-palette-popup { bottom: 150%; top: auto; left: 0; }
+        body.rail-bottom #zoom-dropdown { bottom: 110%; top: auto; left: 0; }
+        body.rail-bottom #drop-zone { bottom: 70px; }
+        body.rail-bottom #help-modal { padding-bottom: 70px; }
     </style>
 </head>
 	
@@ -697,50 +719,65 @@
                 const toggleHelp = () => document.getElementById('help-modal').classList.toggle('hidden');
                 const helpBtn = document.getElementById('help-btn');
 				const helpModal = document.getElementById('help-modal');
-				const gearIcon = helpBtn.innerHTML;
 				const sunIcon = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
 				const moonIcon = '<svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
-				let gearTimer, showGear = false, shownIcon;
+				const swapIcon = '<svg viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>';
+				let swapTimer, showSwap = false, shownIcon;
+
+				// Toolbar position: left (default) -> top -> bottom -> left ... Saved in localStorage.
+				const railEl = document.getElementById('rail'), appContainer = document.getElementById('app-container');
+				const RAIL_POS = ['left', 'top', 'bottom'];
+				const setRailPos = pos => {
+					document.body.classList.toggle('rail-top', pos === 'top');
+					document.body.classList.toggle('rail-bottom', pos === 'bottom');
+					if (pos === 'top') app.mainContent.insertBefore(railEl, app.mainContent.firstChild);
+					else if (pos === 'bottom') app.mainContent.appendChild(railEl);   // under workspace + timeline
+					else appContainer.insertBefore(railEl, appContainer.firstChild);
+					try { localStorage.setItem('qcRailPos', pos); } catch (e) {}
+					window.dispatchEvent(new Event('resize'));
+				};
+				const currentRailPos = () => document.body.classList.contains('rail-top') ? 'top' : document.body.classList.contains('rail-bottom') ? 'bottom' : 'left';
+				let savedPos = 'left'; try { const p = localStorage.getItem('qcRailPos'); if (RAIL_POS.includes(p)) savedPos = p; } catch (e) {}
+				setRailPos(savedPos);
 
 				const updateHelpBtn = () => {
 					const isDark = document.body.classList.contains('theme-dark');
-					const gear = showGear || !helpModal.classList.contains('hidden');
-					const icon = gear ? gearIcon : (isDark ? sunIcon : moonIcon);
+					const icon = showSwap ? swapIcon : (isDark ? sunIcon : moonIcon);
 					if (icon === shownIcon) return;
 					helpBtn.innerHTML = shownIcon = icon;
-					helpBtn.title = gear ? 'Settings & Shortcuts'
-						: `Switch to ${isDark ? 'light' : 'dark'} theme (hover 3s for settings)`;
+					helpBtn.title = showSwap ? 'Move toolbar (left > top > bottom)'
+						: `Switch to ${isDark ? 'light' : 'dark'} theme (hover 2s to move toolbar)`;
 				};
-				const startGearTimer = () => {
-					clearTimeout(gearTimer);
-					gearTimer = setTimeout(() => { showGear = true; updateHelpBtn(); }, 1600);
+				const startSwapTimer = () => {
+					clearTimeout(swapTimer);
+					swapTimer = setTimeout(() => { showSwap = true; updateHelpBtn(); }, 2000);
 				};
 
-				helpBtn.addEventListener('mouseenter', startGearTimer);
+				helpBtn.addEventListener('mouseenter', startSwapTimer);
 				helpBtn.addEventListener('mouseleave', () => {
-					clearTimeout(gearTimer);
-					showGear = false;
+					clearTimeout(swapTimer);
+					showSwap = false;
 					updateHelpBtn();
 				});
 				helpBtn.addEventListener('click', () => {
-					if (showGear || !helpModal.classList.contains('hidden')) {
-						toggleHelp();
+					if (showSwap) {
+						setRailPos(RAIL_POS[(RAIL_POS.indexOf(currentRailPos()) + 1) % RAIL_POS.length]);
+						showSwap = false; clearTimeout(swapTimer); updateHelpBtn();   // the button moved away from the mouse
 					} else {
 						setTheme(document.body.classList.contains('theme-dark') ? 'light' : 'dark');
-						startGearTimer();   // restart the 3s count after each switch
+						startSwapTimer();   // restart the 2s count after each switch
 					}
 				});
 
-				// Keep the icon correct when the theme or settings screen changes elsewhere
-				const helpBtnObserver = new MutationObserver(updateHelpBtn);
-				[document.body, helpModal].forEach(el => helpBtnObserver.observe(el, { attributes: true, attributeFilter: ['class'] }));
+				// Keep the icon correct when the theme changes elsewhere
+				new MutationObserver(updateHelpBtn).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 				updateHelpBtn();
                 document.getElementById('app-btn').addEventListener('click', toggleHelp);
 				const alignToolNames = () => {
 					const modal = document.getElementById('help-modal');
 					const list = modal.querySelector('.hm-tools');
 					list.style.transform = '';
-					if (modal.classList.contains('hidden') || getComputedStyle(list).gridRowStart !== '2') return;  // skip narrow layout
+					if (modal.classList.contains('hidden') || document.body.classList.contains('rail-top') || document.body.classList.contains('rail-bottom') || getComputedStyle(list).gridRowStart !== '2') return;  // skip narrow layout
 					const icon = document.querySelector('#rail .tool-btn[data-tool="select"]').getBoundingClientRect();
 					const name = list.firstElementChild.getBoundingClientRect();
 					list.style.transform = `translateY(${icon.top - name.top}px)`;
