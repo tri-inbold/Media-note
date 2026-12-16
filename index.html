@@ -2647,15 +2647,20 @@
                 return { pl, pr, duration: audio.duration };
             }
 
-            function drawWaveform(wave, maxDuration) {
+                        function drawWaveform(wave, maxDuration, message) {
                 const c = waveCanvas, dpr = window.devicePixelRatio || 1;
                 c.width = Math.round(c.clientWidth * dpr); c.height = Math.round(c.clientHeight * dpr);
                 const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+                const color = getComputedStyle(document.body).getPropertyValue('--text-color').trim() || '#000';
+                if (message) {                                          // status text: analyzing / why there is no waveform
+                    g.fillStyle = color; g.globalAlpha = 0.55; g.font = `${11 * dpr}px sans-serif`; g.textBaseline = 'middle';
+                    g.fillText(message, 30 * dpr, c.height / 2); g.globalAlpha = 1; return;
+                }
                 if (!wave || !c.width || !(maxDuration > 0)) return;
                 const pad = 9 * dpr;                                    // same range as the slider thumb centre
                 const x0 = pad, x1 = pad + (c.width - pad * 2) * Math.min(1, wave.duration / maxDuration);
                 const mid = c.height / 2, half = mid - dpr, n = wave.pl.length;
-                g.fillStyle = getComputedStyle(document.body).getPropertyValue('--text-color').trim() || '#000';
+                g.fillStyle = color;
                 for (let x = Math.floor(x0); x < x1; x++) {             // 1 device-pixel columns
                     const i0 = Math.floor((x - x0) / (x1 - x0) * n), i1 = Math.min(n, Math.max(i0 + 1, Math.floor((x + 1 - x0) / (x1 - x0) * n)));
                     let l = 0, r = 0;
@@ -2674,16 +2679,18 @@
                 if (key === waveDrawnKey) return;
                 const cached = src ? waveCache.get(src) : null;
                 if (src && cached === undefined) {                      // not computed yet
-                    if (waveDrawnSrc !== src) { drawWaveform(null, 0); waveDrawnSrc = src; }
+                    if (waveDrawnSrc !== src) { drawWaveform(null, 0, 'Analyzing audio…'); waveDrawnSrc = src; }
                     if (waveLoading !== src) {
                         waveLoading = src;
                         computeWaveform(src)
-                            .catch(err => { console.warn('[waveform] not shown:', err && err.message || err); return null; })
+                            .catch(err => { const m = (err && err.message) || String(err); console.warn('[waveform] not shown:', m); return { error: m }; })
                             .then(w => { waveCache.set(src, w); waveLoading = null; waveDrawnKey = null; });
                     }
                     return;
                 }
-                drawWaveform(cached, maxD); waveDrawnKey = key; waveDrawnSrc = src;
+                if (cached && cached.error) drawWaveform(null, maxD, 'No waveform: ' + cached.error.slice(0, 90));
+                else drawWaveform(cached, maxD);
+                waveDrawnKey = key; waveDrawnSrc = src;
             }
 
             function masterTimelineUpdater() {
