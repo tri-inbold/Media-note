@@ -102,7 +102,8 @@
         .artboard-video-controls button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
         .vid-timeline-wrapper { position: relative; flex-grow: 1; height: 100%; display: flex; align-items: center; width: 100%; }
         .vid-timeline-bg { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 100%; height: 4px; background: var(--slate-200); border-radius: 4px; }
-        .vid-timeline-markers { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+        .vid-wave { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+		.vid-timeline-markers { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
 		.vid-timeline-marker { position: absolute; width: 4px; height: 16px; border-radius: 10px; background: var(--tri-red); transform: translateX(-50%) translateY(-50%); cursor: pointer; transition: .2s; top: 50%; pointer-events: auto; }
         .vid-timeline-marker::before { content: ''; position: absolute; inset: -2px -6px; }
         .vid-timeline-marker:hover { width: 10px; height: 10px; opacity: 1; border-radius: 50%; box-shadow: 0 0 0 3px color-mix(in srgb, var(--tri-red) 100%, transparent); }
@@ -2749,50 +2750,78 @@
                 return waveformFromDecode(blob);
             }
 
-            function drawWaveform(wave, maxDuration, message) {
-                const c = waveCanvas, dpr = window.devicePixelRatio || 1;
-                c.width = Math.round(c.clientWidth * dpr); c.height = Math.round(c.clientHeight * dpr);
-                const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
-                const color = getComputedStyle(document.body).getPropertyValue('--text-color').trim() || '#000';
+                        // ---- Waveform painting + updating (master timeline overlaps all videos; each artboard timeline shows its own) ----
+            const WAVE_ALPHA_MIN = 0;       // quietest sound  = 0% opacity
+            const WAVE_ALPHA_MAX = 0.15;    // loudest sound   = 15% opacity (raise it if the wave looks too faint)
+            let waveMasterKey = null;
+
+            // waves: array of wave data to draw on top of each other. maxDuration: seconds that fill the canvas width. padCss: slider thumb radius.
+            function paintWaves(canvas, waves, maxDuration, padCss, message) {
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = Math.round(canvas.clientWidth * dpr); canvas.height = Math.round(canvas.clientHeight * dpr);
+                const g = canvas.getContext('2d'); g.clearRect(0, 0, canvas.width, canvas.height);
+                if (!canvas.width || !canvas.height) return;
+                const cs = getComputedStyle(document.body);
                 if (message) {                                          // status text: analyzing / why there is no waveform
-                    g.fillStyle = color; g.globalAlpha = 0.55; g.font = `${11 * dpr}px sans-serif`; g.textBaseline = 'middle';
-                    g.fillText(message, 30 * dpr, c.height / 2); g.globalAlpha = 1; return;
+                    g.fillStyle = cs.getPropertyValue('--text-color').trim() || '#000'; g.globalAlpha = 0.55;
+                    g.font = `${11 * dpr}px sans-serif`; g.textBaseline = 'middle'; g.fillText(message, 30 * dpr, canvas.height / 2); g.globalAlpha = 1; return;
                 }
-                if (!wave || !c.width || !(maxDuration > 0)) return;
-                const pad = 9 * dpr;                                    // same range as the slider thumb centre
-                const x0 = pad, x1 = pad + (c.width - pad * 2) * Math.min(1, wave.duration / maxDuration);
-                const mid = c.height / 2, half = mid - dpr, n = wave.pl.length;
-                g.fillStyle = color;
-                for (let x = Math.floor(x0); x < x1; x++) {             // 1 device-pixel columns
-                    const i0 = Math.floor((x - x0) / (x1 - x0) * n), i1 = Math.min(n, Math.max(i0 + 1, Math.floor((x + 1 - x0) / (x1 - x0) * n)));
-                    let l = 0, r = 0;
-                    for (let i = i0; i < i1; i++) { l = Math.max(l, wave.pl[i]); r = Math.max(r, wave.pr[i]); }
-                    const hl = Math.max(0.5, l * half), hr = Math.max(0.5, r * half);
-                    g.globalAlpha = 0.15 + 0.85 * l; g.fillRect(x, mid - hl, 1, hl);   // left channel: up
-                    g.globalAlpha = 0.15 + 0.85 * r; g.fillRect(x, mid, 1, hr);        // right channel: down
+                if (!(maxDuration > 0)) return;
+                g.fillStyle = cs.getPropertyValue('--tri-yellow').trim() || '#EAB308';
+                const pad = padCss * dpr, mid = canvas.height / 2, half = mid - dpr;
+                for (const wave of waves) {
+                    const x0 = pad, x1 = pad + (canvas.width - pad * 2) * Math.min(1, wave.duration / maxDuration), n = wave.pl.length;
+                    for (let x = Math.floor(x0); x < x1; x++) {         // 1 device-pixel columns
+                        const i0 = Math.floor((x - x0) / (x1 - x0) * n), i1 = Math.min(n, Math.max(i0 + 1, Math.floor((x + 1 - x0) / (x1 - x0) * n)));
+                        let l = 0, r = 0;
+                        for (let i = i0; i < i1; i++) { l = Math.max(l, wave.pl[i]); r = Math.max(r, wave.pr[i]); }
+                        const hl = Math.max(0.5, l * half), hr = Math.max(0.5, r * half);
+                        g.globalAlpha = WAVE_ALPHA_MIN + (WAVE_ALPHA_MAX - WAVE_ALPHA_MIN) * l; g.fillRect(x, mid - hl, 1, hl);   // left channel: up
+                        g.globalAlpha = WAVE_ALPHA_MIN + (WAVE_ALPHA_MAX - WAVE_ALPHA_MIN) * r; g.fillRect(x, mid, 1, hr);        // right channel: down
+                    }
                 }
                 g.globalAlpha = 1;
             }
 
-            function updateWaveform(video) {
+            function updateWaveforms() {
                 if (!waveCanvas) return;                                // canvas missing in the HTML: do nothing instead of breaking the timeline loop
-                const src = video ? video.currentSrc : null, maxD = parseFloat(app.timelineSlider.max) || 0;
-                const key = [src, maxD, waveCanvas.clientWidth, document.body.classList.contains('theme-dark'), window.devicePixelRatio].join('|');
-                if (key === waveDrawnKey) return;
-                const cached = src ? waveCache.get(src) : null;
-                if (src && cached === undefined) {                      // not computed yet
-                    if (waveDrawnSrc !== src) { drawWaveform(null, 0, 'Analyzing audio…'); waveDrawnSrc = src; }
-                    if (waveLoading !== src) {
-                        waveLoading = src;
+                const vids = Array.from(document.querySelectorAll('#workspace video')).filter(v => v.currentSrc);
+                if (!waveLoading) {                                     // analyse one video at a time (keeps memory low)
+                    const next = vids.find(v => !waveCache.has(v.currentSrc));
+                    if (next) {
+                        const src = waveLoading = next.currentSrc;
                         computeWaveform(src)
                             .catch(err => { const m = (err && err.message) || String(err); console.warn('[waveform] not shown:', m); return { error: m }; })
-                            .then(w => { waveCache.set(src, w); waveLoading = null; waveDrawnKey = null; });
+                            .then(w => { waveCache.set(src, w); waveLoading = null; });
                     }
-                    return;
                 }
-                if (cached && cached.error) drawWaveform(null, maxD, 'No waveform: ' + cached.error.slice(0, 90));
-                else drawWaveform(cached, maxD);
-                waveDrawnKey = key; waveDrawnSrc = src;
+                const theme = document.body.classList.contains('theme-dark'), dpr = window.devicePixelRatio || 1, single = document.body.classList.contains('single-video');
+                const stateOf = v => { const c = waveCache.get(v.currentSrc); return c === undefined ? 'wait' : c.error ? 'err' : 'ok'; };
+
+                // master timeline: every un-muted video, drawn on top of each other
+                const maxD = parseFloat(app.timelineSlider.max) || 0;
+                const mKey = [maxD, waveCanvas.clientWidth, theme, dpr, ...vids.map(v => v.currentSrc + ':' + v.muted + ':' + stateOf(v))].join('|');
+                if (mKey !== waveMasterKey) {
+                    waveMasterKey = mKey;
+                    const active = vids.filter(v => !v.muted), data = active.map(v => waveCache.get(v.currentSrc));
+                    const waves = data.filter(w => w && !w.error), failed = data.find(w => w && w.error);
+                    const msg = waves.length ? null : data.some(w => w === undefined) ? 'Analyzing audio…' : failed ? 'No waveform: ' + failed.error.slice(0, 90) : null;
+                    paintWaves(waveCanvas, waves, maxD, 9, msg);
+                }
+
+                // artboard timelines (only when there are 2+ videos; with 1 video the master timeline replaces them)
+                if (single) return;
+                for (const v of vids) {
+                    const wrap = v.closest('.artboard') && v.closest('.artboard').querySelector('.vid-timeline-wrapper');
+                    if (!wrap) continue;
+                    let cv = wrap.querySelector('.vid-wave');
+                    if (!cv) { cv = document.createElement('canvas'); cv.className = 'vid-wave'; const bg = wrap.querySelector('.vid-timeline-bg'); bg ? bg.after(cv) : wrap.prepend(cv); }
+                    const key = [cv.clientWidth, theme, dpr, v.duration, v.muted, stateOf(v)].join('|');
+                    if (cv._key === key) continue;
+                    cv._key = key;
+                    const w = waveCache.get(v.currentSrc);
+                    paintWaves(cv, (!v.muted && w && !w.error) ? [w] : [], v.duration || (w && w.duration) || 0, 5, null);
+                }
             }
 
             function masterTimelineUpdater() {
@@ -2834,7 +2863,7 @@
                     }
                     app.timelineSlider.classList.toggle('on-marker', onMarker);
                 }
-				updateWaveform(videoToFollow);
+				updateWaveforms();
                 requestAnimationFrame(masterTimelineUpdater);
             }
 
