@@ -2617,13 +2617,26 @@
             const waveCanvas = document.getElementById('master-waveform');
             const waveCache = new Map();           // video src -> { pl, pr, duration } or null (no audio / failed)
             let waveLoading = null, waveDrawnKey = null, waveDrawnSrc = null;
-            const WAVE_BUCKETS = 3000, WAVE_MAX_BYTES = 500e6;
+                        const WAVE_BUCKETS = 3000;
+            const WAVE_STREAM_BYTES = 100e6;   // bigger files: read only the audio samples (MP4/MOV) instead of loading the whole file
+            const WAVE_MAX_BYTES = 1.5e9;      // limit for the full-file fallback (other formats)
             const WaveOAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
 
-            async function computeWaveform(src) {
+            // per-bucket RMS (left/right) -> smoothed, normalised 0..1 waveform data
+            function buildWave(pl, pr, mono, duration) {
+                const smooth = p => p.map((v, i) => (p[i - 1] ?? v) * 0.25 + v * 0.5 + (p[i + 1] ?? v) * 0.25);
+                pl = smooth(pl); pr = mono ? pl : smooth(pr);
+                let peak = 0; for (let i = 0; i < pl.length; i++) peak = Math.max(peak, pl[i], pr[i]);
+                if (!(peak > 0.0005)) throw new Error('audio track is silent');
+                const norm = p => p.map(v => Math.pow(v / peak, 0.6));  // lifts quiet parts a bit
+                pl = norm(pl); pr = mono ? pl : norm(pr);
+                return { pl, pr, duration };
+            }
+
+            // Small files / any format: decode the whole file with Web Audio
+            async function waveformFromDecode(blob) {
                 if (!WaveOAC) throw new Error('this browser has no OfflineAudioContext');
-                const blob = await (await fetch(src)).blob();
-                if (blob.size > WAVE_MAX_BYTES) throw new Error(`file too large (${Math.round(blob.size / 1e6)} MB, limit ${WAVE_MAX_BYTES / 1e6} MB)`);
+                if (blob.size > WAVE_MAX_BYTES) throw new Error(`file too large (${Math.round(blob.size / 1e6)} MB)`);
                 const bytes = await blob.arrayBuffer();
                 let audio, lastErr;
                 for (const rate of [8000, 22050, 44100]) {              // low rate saves memory; some browsers reject it
@@ -2632,22 +2645,111 @@
                 if (!audio) throw new Error('cannot decode the audio track (no audio, or a codec this browser cannot decode): ' + (lastErr && (lastErr.message || lastErr.name)));
                 const chL = audio.getChannelData(0), mono = audio.numberOfChannels < 2, chR = mono ? chL : audio.getChannelData(1);
                 const n = chL.length, step = Math.max(1, Math.floor(n / WAVE_BUCKETS)), count = Math.ceil(n / step);
-                let pl = new Float32Array(count), pr = new Float32Array(count);
+                const pl = new Float32Array(count), pr = new Float32Array(count);
                 for (let i = 0; i < count; i++) {                       // RMS per bucket
                     const a = i * step, e = Math.min(n, a + step); let sl = 0, sr = 0;
                     for (let j = a; j < e; j++) { sl += chL[j] * chL[j]; sr += chR[j] * chR[j]; }
                     pl[i] = Math.sqrt(sl / (e - a)); pr[i] = mono ? pl[i] : Math.sqrt(sr / (e - a));
                 }
-                const smooth = p => p.map((v, i) => (p[i - 1] ?? v) * 0.25 + v * 0.5 + (p[i + 1] ?? v) * 0.25);
-                pl = smooth(pl); pr = mono ? pl : smooth(pr);
-                let peak = 0; for (let i = 0; i < count; i++) peak = Math.max(peak, pl[i], pr[i]);
-                if (!(peak > 0.0005)) throw new Error('audio track is silent');
-                const norm = p => p.map(v => Math.pow(v / peak, 0.6));  // 0..1, lifts quiet parts a bit
-                pl = norm(pl); pr = mono ? pl : norm(pr);
-                return { pl, pr, duration: audio.duration };
+                return buildWave(pl, pr, mono, audio.duration);
             }
 
-                        function drawWaveform(wave, maxDuration, message) {
+            // Big MP4/MOV (AAC): read the index (moov), then only the audio samples, and decode them with WebCodecs.
+            // Memory stays small, whatever the size of the video.
+            async function waveformFromMp4(blob) {
+                if (!window.AudioDecoder) throw new Error('this browser has no WebCodecs AudioDecoder');
+                const rd = async (pos, len) => new DataView(await blob.slice(pos, pos + len).arrayBuffer());
+                const T = (v, o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+                let pos = 0, moov = null;                               // 1. find the 'moov' box (it can be at the end of the file)
+                while (pos + 8 <= blob.size) {
+                    const h = await rd(pos, 16); let size = h.getUint32(0), hdr = 8;
+                    if (size === 1) { size = Number(h.getBigUint64(8)); hdr = 16; } else if (size === 0) size = blob.size - pos;
+                    if (size < hdr) break;
+                    if (T(h, 4) === 'moov') { moov = await rd(pos + hdr, size - hdr); break; }
+                    pos += size;
+                }
+                if (!moov) throw new Error('not an MP4/MOV file (no moov box)');
+                const kids = (s, e) => { const out = []; while (s + 8 <= e) { let sz = moov.getUint32(s), h = 8; if (sz === 1) { sz = Number(moov.getBigUint64(s + 8)); h = 16; } if (sz < 8) break; out.push({ type: T(moov, s + 4), start: s + h, end: Math.min(e, s + sz) }); s += sz; } return out; };
+                const sub = (box, ...path) => { let b = box; for (const t of path) { b = kids(b.start, b.end).find(k => k.type === t); if (!b) return null; } return b; };
+                let trak = null;                                        // 2. the audio track
+                for (const k of kids(0, moov.byteLength)) if (k.type === 'trak') { const hd = sub(k, 'mdia', 'hdlr'); if (hd && T(moov, hd.start + 8) === 'soun') { trak = k; break; } }
+                if (!trak) throw new Error('no audio track');
+                const mdhd = sub(trak, 'mdia', 'mdhd'), v1 = moov.getUint8(mdhd.start) === 1;
+                const timescale = moov.getUint32(mdhd.start + (v1 ? 20 : 12));
+                const duration = (v1 ? Number(moov.getBigUint64(mdhd.start + 24)) : moov.getUint32(mdhd.start + 16)) / timescale;
+                const stbl = sub(trak, 'mdia', 'minf', 'stbl'), tbl = t => kids(stbl.start, stbl.end).find(k => k.type === t);
+                const stsd = tbl('stsd'), e = stsd.start + 8, fmt = T(moov, e + 4);
+                if (fmt !== 'mp4a') throw new Error('MP4 reader supports AAC only (audio is "' + fmt.trim() + '")');
+                const ver = moov.getUint16(e + 16), channels = moov.getUint16(e + 24), sampleRate = moov.getUint32(e + 32) >>> 16;
+                const esds = kids(e + 36 + (ver === 1 ? 16 : 0), e + moov.getUint32(e)).find(k => k.type === 'esds');
+                if (!esds) throw new Error('AAC config (esds) not found');
+                const readDesc = (o, end) => { while (o < end) { const tag = moov.getUint8(o++); let len = 0, b; do { b = moov.getUint8(o++); len = (len << 7) | (b & 0x7f); } while (b & 0x80); if (tag === 5) return new Uint8Array(moov.buffer, moov.byteOffset + o, len); if (tag === 3) o += 3; else if (tag === 4) o += 13; else o += len; } return null; };
+                const asc = readDesc(esds.start + 4, esds.end);
+                if (!asc) throw new Error('AAC config not found');
+                const stsz = tbl('stsz'), nSamples = moov.getUint32(stsz.start + 8), fixed = moov.getUint32(stsz.start + 4);
+                const sizeOf = i => fixed || moov.getUint32(stsz.start + 12 + i * 4);
+                const stsc = tbl('stsc'), nRuns = moov.getUint32(stsc.start + 4);
+                const stco = tbl('stco') || tbl('co64'), is64 = stco.type === 'co64', nChunks = moov.getUint32(stco.start + 4);
+                const chunkOff = i => is64 ? Number(moov.getBigUint64(stco.start + 8 + i * 8)) : moov.getUint32(stco.start + 8 + i * 4);
+                const stts = tbl('stts'), nStts = moov.getUint32(stts.start + 4);
+
+                const B = WAVE_BUCKETS, sumL = new Float64Array(B), sumR = new Float64Array(B), cnt = new Float64Array(B);
+                let decErr = null;
+                const mono = channels < 2;
+                const dec = new AudioDecoder({
+                    output: ad => {                                     // spread the samples over their real time position
+                        const nf = ad.numberOfFrames, t0 = ad.timestamp / 1e6, sr = ad.sampleRate, k = B / duration;
+                        for (let ch = 0; ch < (mono ? 1 : 2); ch++) {
+                            const x = new Float32Array(nf); ad.copyTo(x, { planeIndex: ch, format: 'f32-planar' });
+                            const sum = ch ? sumR : sumL;
+                            for (let i = 0; i < nf; i++) { const b = ((t0 + i / sr) * k) | 0; if (b >= 0 && b < B) { sum[b] += x[i] * x[i]; if (!ch) cnt[b]++; } }
+                        }
+                        ad.close();
+                    },
+                    error: err => { decErr = err; }
+                });
+                const cfg = { codec: 'mp4a.40.' + (asc[0] >> 3), sampleRate, numberOfChannels: channels, description: asc };
+                const sup = await AudioDecoder.isConfigSupported(cfg);
+                if (!sup.supported) throw new Error('browser cannot decode this AAC audio');
+                dec.configure(cfg);
+
+                // 3. walk chunks -> samples (stsc / stts), read each audio chunk, feed the decoder
+                let sample = 0, sttsIdx = 0, sttsLeft = moov.getUint32(stts.start + 8), delta = moov.getUint32(stts.start + 12), dts = 0, run = 0;
+                for (let c = 0; c < nChunks && sample < nSamples; c++) {
+                    while (run + 1 < nRuns && moov.getUint32(stsc.start + 8 + (run + 1) * 12) <= c + 1) run++;
+                    const count = Math.min(moov.getUint32(stsc.start + 12 + run * 12), nSamples - sample), sizes = []; let total = 0;
+                    for (let i = 0; i < count; i++) { const sz = sizeOf(sample + i); sizes.push(sz); total += sz; }
+                    const buf = new Uint8Array(await blob.slice(chunkOff(c), chunkOff(c) + total).arrayBuffer());
+                    let o = 0;
+                    for (let i = 0; i < count; i++) {
+                        dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(dts / timescale * 1e6), data: buf.subarray(o, o + sizes[i]) }));
+                        o += sizes[i]; dts += delta;
+                        if (--sttsLeft === 0 && sttsIdx + 1 < nStts) { sttsIdx++; sttsLeft = moov.getUint32(stts.start + 8 + sttsIdx * 8); delta = moov.getUint32(stts.start + 12 + sttsIdx * 8); }
+                    }
+                    sample += count;
+                    if (decErr) throw decErr;
+                    while (dec.decodeQueueSize > 64) await new Promise(r => setTimeout(r, 0));   // do not flood the decoder
+                }
+                await dec.flush(); dec.close();
+                if (decErr) throw decErr;
+                const pl = new Float32Array(B), pr = new Float32Array(B);
+                for (let i = 0; i < B; i++) { pl[i] = cnt[i] ? Math.sqrt(sumL[i] / cnt[i]) : 0; pr[i] = mono ? pl[i] : (cnt[i] ? Math.sqrt(sumR[i] / cnt[i]) : 0); }
+                return buildWave(pl, pr, mono, duration);
+            }
+
+            async function computeWaveform(src) {
+                const blob = await (await fetch(src)).blob();
+                if (blob.size > WAVE_STREAM_BYTES) {
+                    try { return await waveformFromMp4(blob); }
+                    catch (e) {
+                        console.warn('[waveform] MP4 reader:', (e && e.message) || e);
+                        if (blob.size > WAVE_MAX_BYTES) throw new Error(`${Math.round(blob.size / 1e6)} MB file: ${(e && e.message) || e}`);
+                    }
+                }
+                return waveformFromDecode(blob);
+            }
+
+            function drawWaveform(wave, maxDuration, message) {
                 const c = waveCanvas, dpr = window.devicePixelRatio || 1;
                 c.width = Math.round(c.clientWidth * dpr); c.height = Math.round(c.clientHeight * dpr);
                 const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
