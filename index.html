@@ -142,7 +142,7 @@
         .color-btn { width: 20px; height: 20px; border-radius: 50%; border: none; cursor: pointer; transition: transform .15s; padding: 0; }
         .color-btn:hover { transform: scale(1.2); }
         #zoom-controls { position: relative; }
-        #zoom-display-btn, #full-view-btn { background: transparent; border: none; color: var(--text-color-light); cursor: pointer; font-size: 11px; font-weight: 600; width: 48px; height: 24px; border-radius: 6px; margin-left: 3px;}
+        #zoom-display-btn, #full-view-btn { background: transparent; border: none; color: var(--text-color-light); cursor: pointer; font-size: 13px; font-weight: 600; width: 48px; height: 24px; border-radius: 6px; margin-left: 3px;}
 		#zoom-display-btn:hover, #full-view-btn:hover { background: var(--hover-bg); color: var(--text-color); }
 
         #zoom-dropdown { position: absolute; bottom: 0; left: 110%; background: var(--surface); border: none; box-shadow: var(--shadow-pop); border-radius: 8px; list-style: none; padding: 4px; margin: 0; min-width: 64px; text-align: left; z-index: 10; font-size: 12px; }
@@ -3043,7 +3043,7 @@
             
             function updateZoomDisplay() {
                 const zoomPercent = Math.round(state.view.scale * 100);
-                document.getElementById('zoom-display-btn').textContent = `${zoomPercent}%`;
+                document.getElementById('zoom-display-btn').textContent = zoomPercent;
             }
             function updateWorkspaceTransform() { 
                 const { offsetX, offsetY, scale } = state.view; 
