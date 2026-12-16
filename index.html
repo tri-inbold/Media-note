@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Media QC v30.1</title>
+    <title>Media QC v30.2</title>
 	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' height='24px' viewBox='0 -960 960 960' width='24px' fill='%231f1f1f'><path d='m240-240-92 92q-19 19-43.5 8.5T80-177v-623q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240Zm200-280v80q0 17 11.5 28.5T480-400q17 0 28.5-11.5T520-440v-80h80q17 0 28.5-11.5T640-560q0-17-11.5-28.5T600-600h-80v-80q0-17-11.5-28.5T480-720q-17 0-28.5 11.5T440-680v80h-80q-17 0-28.5 11.5T320-560q0 17 11.5 28.5T360-520h80Z'/></svg>">
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -307,7 +307,8 @@
         #master-timeline-controls { width: 100%; }
         .timeline-header { display: flex; align-items: center; gap: 8px; padding: 0; }
         .timeline-title { display: none; }
-        #timeline-wrapper { position: relative; flex-grow: 1; display: flex; align-items: center; height: 24px; }
+		#timeline-wrapper { position: relative; flex-grow: 1; display: flex; align-items: center; height: 36px; }
+        #master-waveform { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
         #timeline-bg { position: absolute; left: 0; top: 50%; transform: translateY(-50%); height: 4px; border-radius: 4px; pointer-events: none; width: 100%; background: var(--slate-200); }
         body.theme-dark #timeline-bg { background: var(--slate-700); }
         #timeline-slider { position: relative; z-index: 1; flex-grow: 1; -webkit-appearance: none; appearance: none; width: 100%; height: 100%; margin: 0; background: transparent !important; outline: none; --p: 0%; }
@@ -486,6 +487,8 @@
                         <div id="timeline-wrapper">
                             <div id="timeline-bg"></div>
                             <div id="timeline-diff" class="hidden" title="Multiple timelines for videos difference"></div>
+							<div id="timeline-diff" class="hidden" title="Multiple timelines for videos difference"></div>
+							<canvas id="master-waveform"></canvas>
                             <canvas id="master-timeline-ruler"></canvas>
                             <div id="master-timeline-markers"></div>
                             <input type="range" id="timeline-slider" value="0" step="0.01">
@@ -509,7 +512,7 @@
         <button id="modal-close-btn" title="Close (Esc)">&times;</button>
 
         <div class="hm-about">
-            <div class="hm-title">Media QC V30.0 <small>(newest version)</small></div>
+            <div class="hm-title">Media QC V30.2 <small>(newest version)</small></div>
             <div class="row"><span>User name:</span><span id="current-user-display"></span><button id="change-user-btn" title="Edit name">&#9998;</button></div>
             <div class="row"><span>Background:</span><label><input type="color" id="artboard-bg-color-picker" title="Artboard Background Color"> color</label></div>
             <div class="row"><span>Guide:</span><label><input type="color" id="guide-color-picker" title="Guide Color"> color</label></div>
@@ -2608,6 +2611,79 @@
                     m.addEventListener('click', e => { e.stopPropagation(); const tc = formatTimeHHMMSSFF(time, max).replace(/\D/g, ''); if (navigator.clipboard) navigator.clipboard.writeText(tc).catch(() => {}); global_seekTo(time); });
                     box.appendChild(m);
                 });
+            }
+
+			            // ===== Master timeline waveform: top = left channel, bottom = right channel (mono -> both), louder = darker =====
+            const waveCanvas = document.getElementById('master-waveform');
+            const waveCache = new Map();           // video src -> { pl, pr, duration } or null (no audio / failed)
+            let waveLoading = null, waveDrawnKey = null, waveDrawnSrc = null;
+            const WAVE_BUCKETS = 3000, WAVE_MAX_BYTES = 500e6;
+            const WaveOAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+
+            async function computeWaveform(src) {
+                if (!WaveOAC) throw new Error('this browser has no OfflineAudioContext');
+                const blob = await (await fetch(src)).blob();
+                if (blob.size > WAVE_MAX_BYTES) throw new Error(`file too large (${Math.round(blob.size / 1e6)} MB, limit ${WAVE_MAX_BYTES / 1e6} MB)`);
+                const bytes = await blob.arrayBuffer();
+                let audio, lastErr;
+                for (const rate of [8000, 22050, 44100]) {              // low rate saves memory; some browsers reject it
+                    try { audio = await new WaveOAC(2, 1, rate).decodeAudioData(bytes.slice(0)); break; } catch (e) { lastErr = e; }
+                }
+                if (!audio) throw new Error('cannot decode the audio track (no audio, or a codec this browser cannot decode): ' + (lastErr && (lastErr.message || lastErr.name)));
+                const chL = audio.getChannelData(0), mono = audio.numberOfChannels < 2, chR = mono ? chL : audio.getChannelData(1);
+                const n = chL.length, step = Math.max(1, Math.floor(n / WAVE_BUCKETS)), count = Math.ceil(n / step);
+                let pl = new Float32Array(count), pr = new Float32Array(count);
+                for (let i = 0; i < count; i++) {                       // RMS per bucket
+                    const a = i * step, e = Math.min(n, a + step); let sl = 0, sr = 0;
+                    for (let j = a; j < e; j++) { sl += chL[j] * chL[j]; sr += chR[j] * chR[j]; }
+                    pl[i] = Math.sqrt(sl / (e - a)); pr[i] = mono ? pl[i] : Math.sqrt(sr / (e - a));
+                }
+                const smooth = p => p.map((v, i) => (p[i - 1] ?? v) * 0.25 + v * 0.5 + (p[i + 1] ?? v) * 0.25);
+                pl = smooth(pl); pr = mono ? pl : smooth(pr);
+                let peak = 0; for (let i = 0; i < count; i++) peak = Math.max(peak, pl[i], pr[i]);
+                if (!(peak > 0.0005)) throw new Error('audio track is silent');
+                const norm = p => p.map(v => Math.pow(v / peak, 0.6));  // 0..1, lifts quiet parts a bit
+                pl = norm(pl); pr = mono ? pl : norm(pr);
+                return { pl, pr, duration: audio.duration };
+            }
+
+            function drawWaveform(wave, maxDuration) {
+                const c = waveCanvas, dpr = window.devicePixelRatio || 1;
+                c.width = Math.round(c.clientWidth * dpr); c.height = Math.round(c.clientHeight * dpr);
+                const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+                if (!wave || !c.width || !(maxDuration > 0)) return;
+                const pad = 9 * dpr;                                    // same range as the slider thumb centre
+                const x0 = pad, x1 = pad + (c.width - pad * 2) * Math.min(1, wave.duration / maxDuration);
+                const mid = c.height / 2, half = mid - dpr, n = wave.pl.length;
+                g.fillStyle = getComputedStyle(document.body).getPropertyValue('--text-color').trim() || '#000';
+                for (let x = Math.floor(x0); x < x1; x++) {             // 1 device-pixel columns
+                    const i0 = Math.floor((x - x0) / (x1 - x0) * n), i1 = Math.min(n, Math.max(i0 + 1, Math.floor((x + 1 - x0) / (x1 - x0) * n)));
+                    let l = 0, r = 0;
+                    for (let i = i0; i < i1; i++) { l = Math.max(l, wave.pl[i]); r = Math.max(r, wave.pr[i]); }
+                    const hl = Math.max(0.5, l * half), hr = Math.max(0.5, r * half);
+                    g.globalAlpha = 0.15 + 0.85 * l; g.fillRect(x, mid - hl, 1, hl);   // left channel: up
+                    g.globalAlpha = 0.15 + 0.85 * r; g.fillRect(x, mid, 1, hr);        // right channel: down
+                }
+                g.globalAlpha = 1;
+            }
+
+            function updateWaveform(video) {
+                if (!waveCanvas) return;                                // canvas missing in the HTML: do nothing instead of breaking the timeline loop
+                const src = video ? video.currentSrc : null, maxD = parseFloat(app.timelineSlider.max) || 0;
+                const key = [src, maxD, waveCanvas.clientWidth, document.body.classList.contains('theme-dark'), window.devicePixelRatio].join('|');
+                if (key === waveDrawnKey) return;
+                const cached = src ? waveCache.get(src) : null;
+                if (src && cached === undefined) {                      // not computed yet
+                    if (waveDrawnSrc !== src) { drawWaveform(null, 0); waveDrawnSrc = src; }
+                    if (waveLoading !== src) {
+                        waveLoading = src;
+                        computeWaveform(src)
+                            .catch(err => { console.warn('[waveform] not shown:', err && err.message || err); return null; })
+                            .then(w => { waveCache.set(src, w); waveLoading = null; waveDrawnKey = null; });
+                    }
+                    return;
+                }
+                drawWaveform(cached, maxD); waveDrawnKey = key; waveDrawnSrc = src;
             }
 
             function masterTimelineUpdater() {
