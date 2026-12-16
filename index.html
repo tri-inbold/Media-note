@@ -1435,7 +1435,7 @@
 								contentHTML = `<img src="${artboardSrc}" alt="${artboard.name}">`;
 								break;
 							case 'video': 
-							    contentHTML = `<video ${vkCanReuse(keepVideos[artboard.id], artboard) ? '' : 'src="' + artboardSrc + '"'} playsinline loop></video><img class="frame-backup hidden" alt="Backup Frame"><div class="embed-progress-overlay hidden"><div class="embed-progress-label">Đang xử lý...</div><div class="embed-progress-track"><div class="embed-progress-fill" style="width:0%"></div></div></div>`;
+							    contentHTML = `<video ${vkCanReuse(keepVideos[artboard.id], artboard) ? '' : 'src="' + artboardSrc + '"'} playsinline></video><img class="frame-backup hidden" alt="Backup Frame"><div class="embed-progress-overlay hidden"><div class="embed-progress-label">Đang xử lý...</div><div class="embed-progress-track"><div class="embed-progress-fill" style="width:0%"></div></div></div>`;
 							    break;
                             case 'srt-table': { const cues = JSON.parse(artboardSrc || '[]'); contentHTML = `<div class="srt-table-wrap"><table class="srt-table"><thead><tr><th>#</th><th>Start</th><th>End</th><th>Caption</th></tr></thead><tbody>${cues.map((c,i) => `<tr><td>${i+1}</td><td>${escapeHtml(c.startText)}</td><td>${escapeHtml(c.endText)}</td><td>${escapeHtml(c.text)}</td></tr>`).join('')}</tbody></table></div>`; break; }
 						}
@@ -2423,7 +2423,11 @@
             function global_togglePlayPause(onlySelected) {
                 let videos; if (onlySelected && state.selectedArtboardIds.length > 0) { videos = state.selectedArtboardIds.map(id => document.querySelector(`.artboard[data-id="${id}"] video`)).filter(Boolean); } else { videos = Array.from(document.querySelectorAll('#workspace video')); }
                 if (videos.length === 0 && onlySelected) { videos = Array.from(document.querySelectorAll('#workspace video'));} if (videos.length === 0) return;
-                const isPaused = videos.some(v => v.paused); videos.forEach(v => isPaused ? v.play() : v.pause());
+                const active = videos.filter(v => !v.ended), allEnded = active.length === 0;   // videos that already reached their end stay at the end
+                const isPaused = allEnded || active.some(v => v.paused);
+                if (!isPaused) active.forEach(v => v.pause());
+                else if (allEnded) videos.forEach(v => { v.currentTime = 0; v.play(); });   // everything finished: play again from the start
+                else active.forEach(v => v.play());
             };
             function global_updatePlayButtonState() { const videos = Array.from(document.querySelectorAll('#workspace video')); const isAnyPlaying = videos.some(v => !v.paused); app.playIcon.classList.toggle('hidden', isAnyPlaying); app.pauseIcon.classList.toggle('hidden', !isAnyPlaying); }
             function global_toggleMute() { state.isGlobalMuted = !state.isGlobalMuted; const muteIcon = document.getElementById('mute-icon'); const unmuteIcon = document.getElementById('unmute-icon'); muteIcon.classList.toggle('hidden', !state.isGlobalMuted); unmuteIcon.classList.toggle('hidden', state.isGlobalMuted); document.querySelectorAll('#workspace video').forEach(v => { v.muted = state.isGlobalMuted; const btn = v.closest('.artboard').querySelector('.vid-mute-btn'); if(btn) btn.innerHTML = state.isGlobalMuted ? MUTE_ICON_SVG : UNMUTE_ICON_SVG; }); }
@@ -2750,9 +2754,9 @@
                 return waveformFromDecode(blob);
             }
 
-            // ---- Waveform painting + updating (master timeline overlaps all videos; each artboard timeline shows its own) ----
+                        // ---- Waveform painting + updating (master timeline overlaps all videos; each artboard timeline shows its own) ----
             const WAVE_ALPHA_MIN = 0;       // quietest sound  = 0% opacity
-            const WAVE_ALPHA_MAX = 0.4;    // loudest sound   = 40% opacity
+            const WAVE_ALPHA_MAX = 0.15;    // loudest sound   = 15% opacity (raise it if the wave looks too faint)
             let waveMasterKey = null;
 
             // waves: array of wave data to draw on top of each other. maxDuration: seconds that fill the canvas width. padCss: slider thumb radius.
@@ -2784,9 +2788,9 @@
             }
 
             function updateWaveforms() {
-                if (!waveCanvas) return;
+                if (!waveCanvas) return;                                // canvas missing in the HTML: do nothing instead of breaking the timeline loop
                 const vids = Array.from(document.querySelectorAll('#workspace video')).filter(v => v.currentSrc);
-                if (!waveLoading) {
+                if (!waveLoading) {                                     // analyse one video at a time (keeps memory low)
                     const next = vids.find(v => !waveCache.has(v.currentSrc));
                     if (next) {
                         const src = waveLoading = next.currentSrc;
