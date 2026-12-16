@@ -2750,9 +2750,9 @@
                 return waveformFromDecode(blob);
             }
 
-                        // ---- Waveform painting + updating (master timeline overlaps all videos; each artboard timeline shows its own) ----
+            // ---- Waveform painting + updating (master timeline overlaps all videos; each artboard timeline shows its own) ----
             const WAVE_ALPHA_MIN = 0;       // quietest sound  = 0% opacity
-            const WAVE_ALPHA_MAX = 0.5;    // loudest sound   = 15% opacity (raise it if the wave looks too faint)
+            const WAVE_ALPHA_MAX = 0.4;    // loudest sound   = 40% opacity
             let waveMasterKey = null;
 
             // waves: array of wave data to draw on top of each other. maxDuration: seconds that fill the canvas width. padCss: slider thumb radius.
@@ -2784,9 +2784,9 @@
             }
 
             function updateWaveforms() {
-                if (!waveCanvas) return;                                // canvas missing in the HTML: do nothing instead of breaking the timeline loop
+                if (!waveCanvas) return;
                 const vids = Array.from(document.querySelectorAll('#workspace video')).filter(v => v.currentSrc);
-                if (!waveLoading) {                                     // analyse one video at a time (keeps memory low)
+                if (!waveLoading) {
                     const next = vids.find(v => !waveCache.has(v.currentSrc));
                     if (next) {
                         const src = waveLoading = next.currentSrc;
