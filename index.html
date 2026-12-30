@@ -418,6 +418,12 @@
         body.zen #app-container { padding-left: 20px; padding-right: 20px; }
         body.smart #tool-cursor-icon svg { stroke: #fff; stroke-width: 2; }
 		#tool-cursor-icon svg:has(rect):has(circle) { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; }
+		/* clean view: restore the normal margins when the tool-bar was at top or bottom */
+        body.zen.rail-top #main-content { padding-top: 20px; }
+		body.zen.rail-top #drop-zone { top: 20px; }
+        body.zen.rail-bottom #main-content { padding-bottom: 0; }
+        body.zen.rail-bottom #workspace-container { margin-bottom: 20px; }
+        body.zen.rail-bottom #drop-zone { bottom: 20px; }
     </style>
 </head>
 	
