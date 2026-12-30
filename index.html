@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Media QC v30.2</title>
+    <title>Media QC v30.3</title>
 	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' height='24px' viewBox='0 -960 960 960' width='24px' fill='%231f1f1f'><path d='m240-240-92 92q-19 19-43.5 8.5T80-177v-623q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240Zm200-280v80q0 17 11.5 28.5T480-400q17 0 28.5-11.5T520-440v-80h80q17 0 28.5-11.5T640-560q0-17-11.5-28.5T600-600h-80v-80q0-17-11.5-28.5T480-720q-17 0-28.5 11.5T440-680v80h-80q-17 0-28.5 11.5T320-560q0 17 11.5 28.5T360-520h80Z'/></svg>">
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -409,6 +409,15 @@
         body.rail-bottom #zoom-dropdown { bottom: 110%; top: auto; left: 0; }
         body.rail-bottom #drop-zone { bottom: 70px; }
         body.rail-bottom #help-modal { padding-bottom: 70px; }
+		/* ===== SMART SELECTOR + hold-Tab clean view ===== */
+        body.smart #rail .tool-btn:not(#select-pan-btn), body.smart #rail .divider, body.smart #color-picker, body.smart #zoom-display-btn, body.smart #zoom-dropdown { display: none; }
+        body.smart #rail.mini #zoom-controls { display: flex; align-items: center; }
+        body.smart #select-pan-btn { position: relative; }
+        body.smart #select-pan-btn::after { content: '+'; position: absolute; right: 7px; bottom: 3px; font: 700 16px/1 sans-serif; }
+        body.zen #rail, body.zen #right-panel, body.zen #panel-resizer { display: none !important; }
+        body.zen #app-container { padding-left: 20px; padding-right: 20px; }
+        body.smart #tool-cursor-icon svg { stroke: #fff; stroke-width: 2; }
+		#tool-cursor-icon svg:has(rect):has(circle) { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; }
     </style>
 </head>
 	
@@ -514,7 +523,7 @@
         <button id="modal-close-btn" title="Close (Esc)">&times;</button>
 
         <div class="hm-about">
-            <div class="hm-title">Media QC V30.2 <small>(newest version)</small></div>
+            <div class="hm-title">Media QC V30.3 <small>(newest version)</small></div>
             <div class="row"><span>User name:</span><span id="current-user-display"></span><button id="change-user-btn" title="Edit name">&#9998;</button></div>
             <div class="row"><span>Background:</span><label><input type="color" id="artboard-bg-color-picker" title="Artboard Background Color"> color</label></div>
             <div class="row"><span>Guide:</span><label><input type="color" id="guide-color-picker" title="Guide Color"> color</label></div>
@@ -778,7 +787,75 @@
 				// Keep the icon correct when the theme changes elsewhere
 				new MutationObserver(updateHelpBtn).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 				updateHelpBtn();
-                document.getElementById('app-btn').addEventListener('click', toggleHelp);
+				/* Smart selector (hold select button 2s) + clean view (hold Tab 2s) */
+				const selBtn = document.getElementById('select-pan-btn');
+				// remembered only on a web address (GitHub Pages), never in an exported html file
+				const canSave = location.protocol.startsWith('http') && !document.getElementById('app-data').textContent.trim();
+				let smart = false, zen = false, smartBeforeZen = false, selTimer, tabTimer, tabDown = false;
+				window.qcZenPrev = null;
+				const remember = () => { if (!canSave) return; try { localStorage.setItem('qcSmart', (zen ? smartBeforeZen : smart) ? '1' : '0'); localStorage.setItem('qcZen', zen ? '1' : '0'); } catch (e) {} };
+				const setSmart = on => {
+					smart = on;
+					document.body.classList.toggle('smart', on);
+					selBtn.title = on ? 'Smart selector (V)' : 'Select (V)';
+					selectTool('select');
+				};
+				const keepPanelClosed = () => { if (zen && !state.layout.isPanelCollapsed) { state.layout.isPanelCollapsed = true; applyRightPanelState(); } };
+				const setZen = on => {
+					if (on === zen) return;
+					zen = on;
+					document.body.classList.toggle('zen', on);
+					if (on) {
+						smartBeforeZen = smart;
+						window.qcZenPrev = state.layout.isPanelCollapsed;
+						setSmart(true); keepPanelClosed();
+					} else {
+						state.layout.isPanelCollapsed = window.qcZenPrev;
+						window.qcZenPrev = null;
+						applyRightPanelState(); setSmart(smartBeforeZen);
+					}
+					window.dispatchEvent(new Event('resize'));
+				};
+				new MutationObserver(keepPanelClosed).observe(app.rightPanel, { attributes: true, attributeFilter: ['class'] });
+				document.body.classList.remove('smart', 'zen');   // clear anything copied into a saved file
+				selBtn.title = 'Select (V)';
+				if (canSave) try {
+					const savedZen = localStorage.getItem('qcZen') === '1';
+					setSmart(localStorage.getItem('qcSmart') === '1');
+					setZen(savedZen);
+				} catch (e) {}
+
+				const startSel = () => { clearTimeout(selTimer); selTimer = setTimeout(() => { setSmart(!smart); remember(); }, 2000); };
+				selBtn.addEventListener('pointerenter', startSel);   // mouse resting on the button
+				selBtn.addEventListener('pointerdown', e => { if (e.button === 0) startSel(); });   // press and hold
+				['pointerleave', 'pointercancel'].forEach(t => selBtn.addEventListener(t, () => clearTimeout(selTimer)));
+
+				// smart selector: update the cursor icon as soon as Shift / Ctrl / Alt changes
+				let lastMove;
+				app.workspaceContainer.addEventListener('mousemove', e => { lastMove = e; });
+				const refreshCursor = e => {
+					if (!smart || !lastMove || !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+					if (e.key === 'Alt') e.preventDefault();
+					updateCursorOnMouseMove({ target: lastMove.target, clientX: lastMove.clientX, clientY: lastMove.clientY, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey });
+				};
+				window.addEventListener('keydown', refreshCursor);
+				window.addEventListener('keyup', refreshCursor);
+				selBtn.addEventListener('contextmenu', e => e.preventDefault());
+
+				// Tab: short press = comment panel (as before), hold 2s = clean view on/off
+				window.addEventListener('keydown', e => {
+					if (e.key !== 'Tab') return;
+					e.preventDefault(); e.stopImmediatePropagation();
+					if (e.repeat) return;
+					tabDown = true;
+					tabTimer = setTimeout(() => { tabDown = false; setZen(!zen); remember(); }, 2000);
+				}, true);
+				window.addEventListener('keyup', e => {
+					if (e.key !== 'Tab' || !tabDown) return;
+					tabDown = false; clearTimeout(tabTimer);
+					if (!zen) toggleRightPanel();
+				}, true);
+				window.addEventListener('blur', () => { tabDown = false; clearTimeout(tabTimer); clearTimeout(selTimer); });                document.getElementById('app-btn').addEventListener('click', toggleHelp);
 				const alignToolNames = () => {
 					const modal = document.getElementById('help-modal');
 					const list = modal.querySelector('.hm-tools');
@@ -1351,10 +1428,12 @@
                             if (e.altKey && cursor === 'move') cursor = 'copy';
                             canvas.style.cursor = cursor;
 
-                            const isDrawingTool = state.currentTool && !['select', 'pan'].includes(state.currentTool);
+                            const smartOn = state.currentTool === 'select' && document.body.classList.contains('smart');
+                            const tool = !smartOn ? state.currentTool : e.altKey ? 'image' : (e.ctrlKey || e.metaKey) ? 'arrow' : e.shiftKey ? 'line' : 'rect';
+                            const isDrawingTool = tool && !['select', 'pan'].includes(tool);
                             if (isDrawingTool && (!hit || hit.cursor === 'default')) { 
                                 app.toolCursorIcon.classList.remove('hidden');
-                                const toolBtn = document.querySelector(`.tool-btn[data-tool='${state.currentTool}']`);
+                                const toolBtn = document.querySelector(`.tool-btn[data-tool='${tool}']`);
                                 if (toolBtn) {
                                     app.toolCursorIcon.innerHTML = '';
                                     app.toolCursorIcon.appendChild(toolBtn.querySelector('svg').cloneNode(true));
@@ -2260,7 +2339,24 @@
                         state.selectedAnnotationIndices = [];
                         updateListSelection();
                     }
-
+                    if (state.currentTool === 'select' && document.body.classList.contains('smart')) {
+                        if (e.altKey) {
+                            // open the picker after mouse release, so the release can't clear the target
+                            window.addEventListener('mouseup', () => setTimeout(() => {
+                                state.interaction.mode = 'placingImage';
+                                state.interaction.target = { artboardId };
+                                state.interaction.startPos = pos;
+                                app.imageToolInput.click();
+                            }), { once: true });
+                        } else {
+                            state.interaction.mode = 'drawing';
+                            const tool = (e.ctrlKey || e.metaKey) ? 'arrow' : e.shiftKey ? 'line' : 'rect';
+                            state.interaction.target = { artboardId, tool };
+                            state.currentTool = tool;   // behave exactly like the real tool while dragging
+                            window.addEventListener('mouseup', () => { state.currentTool = 'select'; app.toolCursorIcon.classList.add('hidden'); }, { once: true });
+                        }
+                        return;
+                    }
                     if (state.currentTool && !['select', 'pan'].includes(state.currentTool)) {
                         if (state.currentTool === 'comment') {
                             addAnnotation({ type: 'comment', artboardId, data: pos, color: state.activeColor, text: '' }, true);
@@ -2277,7 +2373,7 @@
             }
 			
             function getConstrainedPos(startPos, currentPos, tool, isShiftPressed, artboard) {
-                if (!isShiftPressed) return currentPos;
+                if (!isShiftPressed || state.interaction.target?.tool) return currentPos;
                 let finalPos = { ...currentPos }; let dx = currentPos.x - startPos.x; let dy = currentPos.y - startPos.y;
                 if (tool === 'rect' || tool === 'circle') { const dx_pixels = dx * artboard.width; const dy_pixels = dy * artboard.height; const side_pixels = Math.max(Math.abs(dx_pixels), Math.abs(dy_pixels)); finalPos = { x: startPos.x + (side_pixels * Math.sign(dx_pixels || 1)) / artboard.width, y: startPos.y + (side_pixels * Math.sign(dy_pixels || 1)) / artboard.height }; } 
                 else if (tool === 'line' || tool === 'arrow') { if (dx === 0 && dy === 0) return currentPos; const angle = Math.atan2(dy * artboard.height, dx * artboard.width); const snappedAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4); const dist = Math.hypot(dx * artboard.width, dy * artboard.height); finalPos = { x: startPos.x + (dist * Math.cos(snappedAngle)) / artboard.width, y: startPos.y + (dist * Math.sin(snappedAngle)) / artboard.height }; }
@@ -2410,7 +2506,8 @@
                 e.stopPropagation(); 
                 const artboard = state.artboards.find(b => b.id === artboardId); if (!artboard) return; 
                 const pos = getMousePosOnArtboard(e, artboard); 
-                const hit = getHitAnnotation(pos, artboardId, true); 
+                const hit = getHitAnnotation(pos, artboardId, true);
+                if (hit.index === -1 && state.currentTool === 'select' && document.body.classList.contains('smart')) { addAnnotation({ type: 'comment', artboardId, data: pos, color: state.activeColor, text: '' }, true); return; }				
                 if (hit.index !== -1) {
                     state.selectedAnnotationIndices = [hit.index];
                     updateListSelection();
@@ -2639,7 +2736,7 @@
                 const max = parseFloat(app.timelineSlider.max) || 1, w = app.timelineSlider.offsetWidth, thumb = 18;
                 [...new Set(state.annotations.filter(a => a.artboardId === board.id && a.videoTime !== undefined).map(a => a.videoTime))].forEach(time => {
                     const m = document.createElement('div'); m.className = 'vid-timeline-marker';
-                    m.style.left = (thumb / 2 + (time / max) * (w - thumb)) + 'px'; m.title = `Jump to ${formatTime(time)}`;
+                    m.style.left = (thumb / 2 + (time / max) * (w - thumb)) + 'px'; m.title = `Jump to ${formatTime(time)}\ngiữ ctrl và click để copy time code`;
                     m.addEventListener('click', e => { e.stopPropagation(); const tc = formatTimeHHMMSSFF(time, max).replace(/\D/g, ''); if (navigator.clipboard) navigator.clipboard.writeText(tc).catch(() => {}); global_seekTo(time); });
                     box.appendChild(m);
                 });
@@ -2954,7 +3051,14 @@
                 return (mm * 60) + ss + (ff / FRAME_RATE);
             };
             function initTimeInput(inputEl, getTimeFunc, setTimeFunc, getDurationFunc) {
-                let originalValue = '';
+                inputEl.addEventListener('mousedown', (e) => {
+                    if (e.button !== 0 || !(e.ctrlKey || e.metaKey)) return;
+                    e.preventDefault(); e.stopPropagation();
+                    const tc = formatTimeHHMMSSFF(getTimeFunc(), getDurationFunc ? getDurationFunc() : 0).replace(/\D/g, '');
+                    if (navigator.clipboard) navigator.clipboard.writeText(tc).then(() => inputEl.animate([{ opacity: .2 }, { opacity: 1 }], 400)).catch(() => {});
+                });
+				inputEl.title = 'Giữ ctrl và click để copy time code';
+				let originalValue = '';
                 inputEl.addEventListener('focus', () => {
 					const duration = getDurationFunc ? getDurationFunc() : 0;
 					originalValue = formatTimeHHMMSSFF(getTimeFunc(), duration);
@@ -3048,7 +3152,7 @@
 			            return artboardData;
 			        }),
 			        annotations: state.annotations,
-			        layout: state.layout,
+			        layout: window.qcZenPrev == null ? state.layout : { ...state.layout, isPanelCollapsed: window.qcZenPrev },
 			        guides: state.guides,
 			        toolbar: state.toolbar,
 			    };
@@ -3259,7 +3363,7 @@
 				            const marker = document.createElement('div');
 				            marker.className = 'vid-timeline-marker';
 				            marker.style.left = `${x}px`;
-				            marker.title = `Jump to ${formatTime(time)}`;
+				            marker.title = `Jump to ${formatTime(time)}\ngiữ ctrl và click để copy time code`;
 				            marker.dataset.time = time;
 				            
 				            marker.addEventListener('click', (e) => {
