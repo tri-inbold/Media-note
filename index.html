@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Media QC v30.3</title>
+    <title>Media QC - Chưa lưu</title>
 	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' height='24px' viewBox='0 -960 960 960' width='24px' fill='%231f1f1f'><path d='m240-240-92 92q-19 19-43.5 8.5T80-177v-623q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240Zm200-280v80q0 17 11.5 28.5T480-400q17 0 28.5-11.5T520-440v-80h80q17 0 28.5-11.5T640-560q0-17-11.5-28.5T600-600h-80v-80q0-17-11.5-28.5T480-720q-17 0-28.5 11.5T440-680v80h-80q-17 0-28.5 11.5T320-560q0 17 11.5 28.5T360-520h80Z'/></svg>">
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -519,7 +519,7 @@
         <div id="right-panel" class="hidden">
             <div id="panel-edge" title="Drag to resize · double-click to hide"></div>
             <div id="list-header"><input type="search" id="search-input" placeholder="Search"></div>
-            <div id="list-container"><ul id="annotation-list"></ul><button id="save-btn" class="">Save</button></div>
+            <div id="list-container"><ul id="annotation-list"></ul><button id="save-btn" class="">Chưa lưu</button></div>
         </div>
         <div id="panel-resizer" title="Click (when hidden) / double-click to toggle panel · Ctrl+H or Tab"></div>
     </div>
@@ -886,6 +886,25 @@
 						}, 250);
 					}, { once: true });
 				}, true);
+				
+				// favicon colour and page title follow the Save button
+				const favicon = document.querySelector('link[rel="icon"]');
+				const iconPath = decodeURIComponent(favicon.getAttribute('href')).match(/ d='([^']+)'/)[1];
+				const updateTabState = () => {
+					const saving = app.saveBtn.classList.contains('saving');
+					const saved = !saving && app.saveBtn.classList.contains('saved');
+					const css = getComputedStyle(document.body);
+					const color = name => css.getPropertyValue(name).trim();
+					const bg = saving ? color('--slate-400') : saved ? color('--tri-blue') : color('--hover-bg');
+					const fg = saving || saved ? '#fff' : color('--text-color');
+					const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='-120 -1080 1200 1200'><rect x='-120' y='-1080' width='1200' height='1200' rx='240' fill='${bg}'/><path fill='${fg}' d='${iconPath}'/></svg>`;
+					favicon.setAttribute('href', 'data:image/svg+xml,' + encodeURIComponent(svg).replace(/'/g, '%27'));
+					document.title = 'Media QC - ' + (saved ? 'Đã lưu' : 'Chưa lưu');
+				};
+				new MutationObserver(updateTabState).observe(app.saveBtn, { attributes: true, attributeFilter: ['class'], childList: true });
+				new MutationObserver(updateTabState).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+				updateTabState();
+				
 				document.getElementById('app-btn').addEventListener('click', toggleHelp);
 				const alignToolNames = () => {
 					const modal = document.getElementById('help-modal');
@@ -3147,10 +3166,10 @@
 			};
             const toggleColorPalette = () => document.getElementById('color-palette-popup').classList.toggle('hidden');
             function markAsChanged() { if (!state.hasUnsavedChanges) { state.hasUnsavedChanges = true; updateSaveButtonState(); } triggerAutoSave(); }
-            function updateSaveButtonState() { if (app.saveBtn.classList.contains('saving')) return; const saved = !state.hasUnsavedChanges && !!state.currentFileHandle; app.saveBtn.classList.toggle('saved', saved); app.saveBtn.classList.toggle('unsaved', !saved); app.saveBtn.textContent = saved ? 'Saved' : 'Save'; app.saveBtn.title = state.annotations.length + ' comment(s)'; }
+            function updateSaveButtonState() { if (app.saveBtn.classList.contains('saving')) return; const saved = !state.hasUnsavedChanges && !!state.currentFileHandle; app.saveBtn.classList.toggle('saved', saved); app.saveBtn.classList.toggle('unsaved', !saved); app.saveBtn.textContent = saved ? 'Đã lưu' : 'Chưa lưu'; app.saveBtn.title = state.annotations.length + ' comment(s)'; }
             
-            async function saveStateSilently() { if (!state.currentFileHandle) return; const htmlContent = await generateAnnotatedHTML(); try { const writable = await state.currentFileHandle.createWritable(); await writable.write(htmlContent); await writable.close(); state.hasUnsavedChanges = false; app.saveBtn.classList.remove('saving'); updateSaveButtonState(); } catch (err) { console.error('Auto-save failed:', err); app.saveBtn.classList.remove('saving', 'unsaved'); app.saveBtn.textContent = 'Save Error'; } }
-            function triggerAutoSave() { clearTimeout(autoSaveTimeout); if (!state.currentFileHandle) return; autoSaveTimeout = setTimeout(() => { app.saveBtn.classList.remove('unsaved'); app.saveBtn.classList.add('saving'); app.saveBtn.textContent = 'Saving...'; saveStateSilently(); }, 2000); }
+            async function saveStateSilently() { if (!state.currentFileHandle) return; const htmlContent = await generateAnnotatedHTML(); try { const writable = await state.currentFileHandle.createWritable(); await writable.write(htmlContent); await writable.close(); state.hasUnsavedChanges = false; app.saveBtn.classList.remove('saving'); updateSaveButtonState(); } catch (err) { console.error('Auto-save failed:', err); app.saveBtn.classList.remove('saving', 'unsaved'); app.saveBtn.textContent = 'Lỗi lưu'; } }
+            function triggerAutoSave() { clearTimeout(autoSaveTimeout); if (!state.currentFileHandle) return; autoSaveTimeout = setTimeout(() => { app.saveBtn.classList.remove('unsaved'); app.saveBtn.classList.add('saving'); app.saveBtn.textContent = 'Đang lưu...'; saveStateSilently(); }, 2000); }
 
 			async function generateAnnotatedHTML() {
 			    const dataToSave = {
