@@ -10,7 +10,7 @@
 	<script src="coi-serviceworker.js"></script>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-	<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;700&family=Open+Sans&family=Noto+Sans&family=Be+Vietnam+Pro&family=Montserrat&family=Lora&display=swap" rel="stylesheet">
+	<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <style>
         /* ===== Tri.UI tokens (light = default, dark = inverted slate scale) ===== */
@@ -424,6 +424,16 @@
         body.zen.rail-bottom #main-content { padding-bottom: 0; }
         body.zen.rail-bottom #workspace-container { margin-bottom: 20px; }
         body.zen.rail-bottom #drop-zone { bottom: 20px; }
+		/* ===== SRT text toggles ===== */
+        .srt-caption-track .srt-options { flex-wrap: wrap; max-width: 100%; }
+        .srt-divider { width: 1px; height: 16px; background: var(--text-color); flex: none; }
+        .srt-caption-track .srt-options .srt-toggle { color: var(--slate-400); }
+        .srt-caption-track .srt-options .srt-toggle.active { color: var(--text-color); }
+        .srt-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+        .srt-mark { background: #FFE600; color: #000; }
+        .srt-hidden { position: relative; }
+        .srt-hidden::after { content: attr(data-mark); position: absolute; left: 0; right: 0; text-align: center; color: #3B9BFF; pointer-events: none; }
+        .srt-end::after { right: auto; }
     </style>
 </head>
 	
@@ -897,7 +907,7 @@
 					const color = name => css.getPropertyValue(name).trim();
 					const bg = saving ? color('--slate-400') : saved ? color('--tri-blue') : color('--hover-bg');
 					const fg = saving || saved ? '#fff' : color('--text-color');
-					const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='-120 -1080 1200 1200'><rect x='-120' y='-1080' width='1200' height='1200' rx='240' fill='${bg}'/><path fill='${fg}' d='${iconPath}'/></svg>`;
+					const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'><rect x='300' y='-740' width='360' height='360' fill='${fg}'/><path fill='${bg}' d='${iconPath}'/></svg>`;
 					favicon.setAttribute('href', 'data:image/svg+xml,' + encodeURIComponent(svg).replace(/'/g, '%27'));
 					document.title = 'Media QC - ' + (saved ? 'Đã lưu' : 'Chưa lưu');
 				};
@@ -1018,15 +1028,64 @@
             function handleFiles(files) { if (!files || files.length === 0) return; if (state.artboards.length === 0) { app.dropZone.classList.add('hidden'); app.workspaceContainer.classList.remove('hidden'); app.toolbarContainer.classList.remove('hidden'); app.rightPanel.classList.remove('hidden'); } const srtFiles = files.filter(f => /\.srt$/i.test(f.name)); const imageFiles = files.filter(f => f.type.startsWith('image/') && !f.name.endsWith('.gif')); const videoFiles = files.filter(f => f.type.startsWith('video/')); const gifFiles = files.filter(f => f.name.endsWith('.gif')); imageFiles.forEach(file => { const reader = new FileReader(); reader.onload = e => addArtboard(file.name, e.target.result, 'image', {width: 0, height: 0}); reader.readAsDataURL(file); }); videoFiles.forEach(file => { const url = URL.createObjectURL(file); addArtboard(file.name, url, 'video'); }); gifFiles.forEach(gifToVideo); srtFiles.forEach(file => handleSrtFile(file)); let tries = 0; const waitFit = () => { const vids = [...document.querySelectorAll('#workspace video')]; const ready = vids.every(v => v.readyState >= 1) && state.artboards.every(b => b.width > 0); if (ready || ++tries > 25) fitAllArtboardsToView(); else setTimeout(waitFit, 200); }; setTimeout(waitFit, 200); }
             function escapeHtml(value) { return String(value == null ? '' : value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;'); }
             function parseSrtTime(value) { const m = String(value).trim().match(/^(\d{1,2}):(\d{2}):(\d{2})[,\.](\d{1,3})$/); return m ? (+m[1]*3600 + +m[2]*60 + +m[3] + +(m[4].padEnd(3,'0'))/1000) : 0; }
-            function parseSrt(text) { return String(text).replace(/^\uFEFF/,'').replace(/\r/g,'').trim().split(/\n\s*\n/).map(block => { const lines=block.split('\n'); const ti=lines.findIndex(line => line.includes('-->')); if(ti<0)return null; const parts=lines[ti].split('-->'); const startText=parts[0].trim(), endText=parts[1].trim().split(/\s+/)[0]; return {start:parseSrtTime(startText),end:parseSrtTime(endText),startText,endText,text:lines.slice(ti+1).join('\n').replace(/<[^>]*>/g,'').trim()}; }).filter(c => c && c.text); }
+            function parseSrt(text) { return String(text).replace(/^\uFEFF/,'').replace(/\r/g,'').replace(/^\s+|\n\s*$/g,'').split(/\n\s*\n/).map(block => { const lines=block.split('\n'); const ti=lines.findIndex(line => line.includes('-->')); if(ti<0)return null; const parts=lines[ti].split('-->'); const startText=parts[0].trim(), endText=parts[1].trim().split(/\s+/)[0]; return {start:parseSrtTime(startText),end:parseSrtTime(endText),startText,endText,text:lines.slice(ti+1).join('\n').replace(/<[^>]*>/g,'').replace(/\n\s*$/,'')}; }).filter(c => c && c.text.trim()); }
             function handleSrtFile(file) { const reader=new FileReader(); reader.onload=()=>{const cues=parseSrt(reader.result); if(!cues.length){alert('No valid SRT captions found in '+file.name);return;} const targetId=state.selectedArtboardIds.find(id=>state.artboards.some(a=>a.id===id&&a.type==='video')) || (state.artboards.find(a=>a.type==='video')||{}).id; const target=state.artboards.find(a=>a.id===targetId); if(target){target.srtTracks=target.srtTracks||[];target.srtTracks.push({id:crypto.randomUUID(),name:file.name,cues,...getSrtDefaults(),align:'center'});renderWorkspace();markSrtChanged();}else{addArtboard(file.name,JSON.stringify(cues),'srt-table',{width:720,height:Math.min(600,Math.max(180,cues.length*30+40))});setTimeout(()=>fitAllArtboardsToView(),200);} }; reader.readAsText(file); }
-			function srtFonts() { return ['Roboto','Open Sans','Noto Sans','Be Vietnam Pro','Montserrat','Lora','Arial','Verdana','Tahoma','Times New Roman','Georgia','Courier New']; }
+			function srtFonts() { return ['Roboto','Noto Sans','Noto Sans SC','Noto Sans JP','Noto Sans KR','Noto Naskh Arabic','Noto Sans Lao','Noto Sans Mono','Noto Sans Thai','Arial','Times New Roman','Montserrat','Georgia','Courier New']; }
 			function loadSrtSettings() { try { return JSON.parse(localStorage.getItem('qcToolSrtSettings')) || {}; } catch (e) { return {}; } }
 			function saveSrtSetting(key, value) { const s = loadSrtSettings(); s[key] = value; try { localStorage.setItem('qcToolSrtSettings', JSON.stringify(s)); } catch (e) {} }
 			function getSrtDefaults() { const s = loadSrtSettings(); return { color: s.color || null, fontSize: s.fontSize || 24, fontFamily: s.fontFamily || 'Roboto' }; }
 			function cssColorToHex(c) { const m = String(c).match(/\d+(\.\d+)?/g); if (!m || m.length < 3) return '#ffffff'; return '#' + m.slice(0, 3).map(n => Math.round(+n).toString(16).padStart(2, '0')).join(''); }
 			function srtFontOptionsHTML(selected) { return srtFonts().map(f => `<option value="${f}" ${f === selected ? 'selected' : ''}>${f}</option>`).join(''); }
 			function markSrtChanged() { state.hasUnsavedChanges = true; updateSaveButtonState(); triggerAutoSave(); }
+			
+			// download a web font only when a caption actually uses it
+			const loadedSrtFonts = new Set(['Arial', 'Times New Roman', 'Georgia', 'Courier New']);   // installed fonts
+			function loadSrtFont(name) {
+			    if (loadedSrtFonts.has(name)) return;
+			    loadedSrtFonts.add(name);
+			    const link = document.createElement('link');
+			    link.rel = 'stylesheet';
+			    link.href = 'https://fonts.googleapis.com/css2?family=' + name.replace(/ /g, '+') + '&display=swap';
+			    document.head.appendChild(link);
+			}
+			// re-measure caption height after a font arrives
+			document.fonts.addEventListener('loadingdone', () => {
+			    srtHeightCache.clear();
+			    state.artboards.forEach(b => {
+			        const el = app.workspace.querySelector(`.artboard[data-id="${b.id}"]`);
+			        const video = el && el.querySelector('video');
+			        if (video && b.srtTracks) updateSrtCaptions(el, b, video.currentTime);
+			    });
+			});
+			
+			function renderSrtText(label, text, track) {
+				if (track.fontFamily && !srtFonts().includes(track.fontFamily)) track.fontFamily = 'Roboto';   // removed fonts
+			    loadSrtFont(track.fontFamily || 'Roboto');
+			    label.style.whiteSpace = 'pre-wrap';   // keep every space as typed
+			    label.style.fontVariantLigatures = track.liga ? 'normal' : 'none';
+			    label.textContent = '';
+			    const add = (str, cls, mark) => {
+			        const node = document.createElement('span');
+			        node.textContent = str; node.className = cls;
+			        if (mark) node.dataset.mark = mark;
+			        label.appendChild(node);
+			    };
+			    // extra spaces: 2 or more in a row, at the start of a line, at the end of the paragraph
+			    const extra = new Set();
+			    if (track.spaces !== false) for (const m of text.matchAll(/[ \u00a0]{2,}|(?<=^|\n)[ \u00a0]+|[ \u00a0]+$/g))
+			        for (let i = 0; i < m[0].length; i++) extra.add(m.index + i);
+			    const marks = { ' ': '·', '\u00a0': '°', '\t': '»' };
+			    let plain = '';
+			    const flush = () => { if (plain) label.appendChild(document.createTextNode(plain)); plain = ''; };
+			    [...text.matchAll(/[\s\S]/g)].forEach(({ 0: ch, index: i }) => {
+			        const mark = track.hidden ? marks[ch] : null;
+			        if (track.hidden && ch === '\n') { flush(); add('', 'srt-hidden srt-end', '¶'); plain = ch; }
+			        else if (extra.has(i) || mark) { flush(); add(ch, (extra.has(i) ? 'srt-mark ' : '') + (mark ? 'srt-hidden' : ''), mark); }
+			        else plain += ch;
+			    });
+			    flush();
+			    if (track.hidden && text) add('', 'srt-hidden srt-end', '#');
+			}
 			
 			const srtHeightCache = new Map();
 
@@ -1062,7 +1121,7 @@
 			        const el = artboardEl.querySelector('[data-track-id="' + track.id + '"]'); if (!el) return;
 			        const cue = track.cues.find(c => time >= c.start && time < c.end);
 			        const label = el.querySelector('.srt-caption-text');
-			        label.textContent = cue ? cue.text : '';
+			        renderSrtText(label, cue ? cue.text : '', track);
 			        label.style.color = track.color || '';   // rỗng = theo theme (var(--text-color), giống tên file)
 			        label.style.textAlign = track.align || 'center';
 			        label.style.fontSize = (track.fontSize || 24) + 'px';
@@ -1105,6 +1164,13 @@
 			        markAlign();
 			        alignBtns.forEach(b => b.addEventListener('click', e => { e.stopPropagation(); track.align = b.dataset.align; markAlign(); refresh(); markSrtChanged(); }));
 			
+					el.querySelectorAll('.srt-toggle').forEach(b => {
+			            const key = b.dataset.key;
+			            const isOn = () => key === 'spaces' ? track.spaces !== false : !!track[key];   // spaces is on by default
+			            b.classList.toggle('active', isOn());
+			            b.addEventListener('click', e => { e.stopPropagation(); track[key] = !isOn(); b.classList.toggle('active', isOn()); refresh(); markSrtChanged(); });
+			        });
+					
 			        const colorInput = el.querySelector('.srt-color');
 			        if (track.color) colorInput.value = track.color;
 			        colorInput.addEventListener('input', e => { track.color = e.target.value; saveSrtSetting('color', track.color); refresh(); markSrtChanged(); });
@@ -1577,7 +1643,7 @@
                     artboardEl.innerHTML = `
                         <div class="artboard-header"><button class="artboard-close-btn" title="Close Artboard (Ctrl+W)">&times;</button><div class="artboard-title-container" title="${artboard.name} ${artboard.originalWidth}x${artboard.originalHeight}"><span class="artboard-title">${artboard.name}</span><span class="artboard-info-wrapper">${dimensionsDisplay}</span></div>${headerToolsHTML}</div>
                         <div class="artboard-content">${contentHTML}<canvas class="guide-canvas"></canvas><canvas class="display-canvas"></canvas><canvas class="interaction-canvas"></canvas></div>
-                        ${captionTracksHTML = (artboard.srtTracks || []).map((track, idx) => `<div class="srt-caption-track" data-track-id="${track.id}"><button class="srt-settings" title="Caption settings"><svg viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg></button><span class="srt-caption-text"></span><button class="srt-remove" title="Remove caption track">×</button><div class="srt-options hidden"><button type="button" class="srt-close" title="Close">×</button><select class="srt-font-family" title="Font">${srtFontOptionsHTML(track.fontFamily || 'Roboto')}</select><input class="srt-font-size" type="number" title="Font size" min="8" max="72" step="1" value="${track.fontSize || 24}"><div class="srt-align"><button type="button" data-align="left" title="Align left"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h16"/></svg></button><button type="button" data-align="center" title="Align center"><svg viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M4 18h16"/></svg></button><button type="button" data-align="right" title="Align right"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 12h12M5 18h16"/></svg></button></div><input class="srt-color" type="color" title="Double-click để trả về màu theo theme" value="${track.color || '#ffffff'}"></div></div>`).join('')}
+                        ${captionTracksHTML = (artboard.srtTracks || []).map((track, idx) => `<div class="srt-caption-track" data-track-id="${track.id}"><button class="srt-settings" title="Caption settings"><svg viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg></button><span class="srt-caption-text"></span><button class="srt-remove" title="Remove caption track">×</button><div class="srt-options hidden"><button type="button" class="srt-close" title="Close">×</button><select class="srt-font-family" title="Font">${srtFontOptionsHTML(track.fontFamily || 'Roboto')}</select><input class="srt-font-size" type="number" title="Font size" min="8" max="72" step="1" value="${track.fontSize || 24}"><div class="srt-align"><button type="button" data-align="left" title="Align left"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h16"/></svg></button><button type="button" data-align="center" title="Align center"><svg viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M4 18h16"/></svg></button><button type="button" data-align="right" title="Align right"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 12h12M5 18h16"/></svg></button></div><input class="srt-color" type="color" title="Double-click để trả về màu theo theme" value="${track.color || '#ffffff'}"><span class="srt-divider"></span><button type="button" class="srt-toggle" data-key="liga" title="Ligature"><svg viewBox="0 0 24 24"><path d="M14 12h2v8"/><path d="M14 20h4"/><path d="M6 12h4"/><path d="M6 20h4"/><path d="M8 20V8a4 4 0 0 1 7.464-2"/></svg></button><button type="button" class="srt-toggle" data-key="spaces" title="Highlight extra spaces"><svg viewBox="0 0 24 24"><path d="M2 12v4h8v-4"/><path d="M14 12v4h8v-4"/></svg></button><button type="button" class="srt-toggle" data-key="hidden" title="Show hidden characters"><svg viewBox="0 0 24 24"><path d="M13 4v16"/><path d="M17 4v16"/><path d="M19 4H9.5a4.5 4.5 0 0 0 0 9H13"/></svg></button></div></div>`).join('')}
                         ${videoControlsHTML}
                         <div class="artboard-resizer" title="Resize (Double-click to reset)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10.0002 12.0001L12.0002 10.0001" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M6.00009 16.0001L16.0001 6.00009" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M14.0002 12.0001L12.0002 14.0001" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>`;
                     const keptVideo = vkCanReuse(keepVideos[artboard.id], artboard) ? keepVideos[artboard.id] : null;
