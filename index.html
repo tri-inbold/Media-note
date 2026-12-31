@@ -831,7 +831,7 @@
 					setZen(savedZen);
 				} catch (e) {}
 
-				const startSel = () => { clearTimeout(selTimer); selTimer = setTimeout(() => { setSmart(!smart); remember(); }, 2000); };
+				const startSel = () => { clearTimeout(selTimer); selTimer = setTimeout(() => { setSmart(!smart); remember(); }, 4000); };
 				selBtn.addEventListener('pointerenter', startSel);   // mouse resting on the button
 				selBtn.addEventListener('pointerdown', e => { if (e.button === 0) startSel(); });   // press and hold
 				['pointerleave', 'pointercancel'].forEach(t => selBtn.addEventListener(t, () => clearTimeout(selTimer)));
@@ -854,14 +854,39 @@
 					e.preventDefault(); e.stopImmediatePropagation();
 					if (e.repeat) return;
 					tabDown = true;
-					tabTimer = setTimeout(() => { tabDown = false; setZen(!zen); remember(); }, 2000);
+					tabTimer = setTimeout(() => { tabDown = false; setZen(!zen); remember(); }, 4000);
 				}, true);
 				window.addEventListener('keyup', e => {
 					if (e.key !== 'Tab' || !tabDown) return;
 					tabDown = false; clearTimeout(tabTimer);
 					if (!zen) toggleRightPanel();
 				}, true);
-				window.addEventListener('blur', () => { tabDown = false; clearTimeout(tabTimer); clearTimeout(selTimer); });                document.getElementById('app-btn').addEventListener('click', toggleHelp);
+				window.addEventListener('blur', () => { tabDown = false; clearTimeout(tabTimer); clearTimeout(selTimer); });                
+				
+				// smart selector: click a video = play/pause it, click outside = play/pause all
+				let playTimer;
+				app.workspaceContainer.addEventListener('mousedown', down => {
+					clearTimeout(playTimer);   // a second click (double click = comment) cancels play/pause
+					if (!smart || state.currentTool !== 'select' || down.button !== 0 || down.detail > 1) return;
+					if (down.ctrlKey || down.metaKey || down.altKey || down.shiftKey || state.spacebarPressed) return;
+					if (document.activeElement?.matches('input, textarea, [contenteditable="true"]')) return;   // this click only closes the comment
+					if (down.target.closest('button, input, textarea, .artboard-header')) return;
+					const board = down.target.closest('.artboard');
+					if (board) {
+						if (!down.target.closest('.interaction-canvas, .guide-canvas')) return;
+						const artboard = state.artboards.find(a => a.id === board.dataset.id);
+						if (!artboard || getHitAnnotation(getMousePosOnArtboard(down, artboard), artboard.id, true).index !== -1) return;
+					} else if (getHitGuide(down)) return;
+					window.addEventListener('mouseup', up => {
+						if (Math.hypot(up.clientX - down.clientX, up.clientY - down.clientY) > 5) return;   // it was a drag
+						playTimer = setTimeout(() => {
+							if (!board) return global_togglePlayPause(false);
+							const video = board.querySelector('video');
+							if (video) video.paused ? video.play() : video.pause();
+						}, 250);
+					}, { once: true });
+				}, true);
+				document.getElementById('app-btn').addEventListener('click', toggleHelp);
 				const alignToolNames = () => {
 					const modal = document.getElementById('help-modal');
 					const list = modal.querySelector('.hm-tools');
